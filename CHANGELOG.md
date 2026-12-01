@@ -2,6 +2,16 @@
 
 CLI 与 Web 分别编号，版本号遵循语义化版本。
 
+## 未发布
+
+### 变更
+
+- compose：带 `duck` 的层，让位的降低和恢复按约 1.3 毫秒一档变化。以前音量跟着背景声文件的音频帧走，过渡是几档跳变，WAV、FLAC 用 0.2 秒过渡时单档可达 10 dB。
+- `settings --background-audio`：`project.json` 里是多层 `background_audio` 列表时报错并保留列表，要换成单层先执行 `--no-background-audio`。以前会把整份列表换成单层。
+- 合成清单的层上，字段名与某个混音字段只差一个字符时（如 `ducn`）报错并提示正确写法，以前悄悄忽略。
+- `web-render --range`：`--dpr`、`--subframes`、`--shutter` 与整片渲染不同时拒绝并列出原值，整片渲染把这三项记在素材上；运行环境没有 Pillow 时返回 `render_dependency_missing`，以前输出 Python 堆栈。
+- `scripts/check_cli.py` 跑完会删除自己建的临时 `CODEX_HOME` 目录。
+
 ## CLI 0.6.0 · 2026-12-01
 
 ### 变更

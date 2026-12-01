@@ -32,6 +32,8 @@ READY = "() => typeof window.render === 'function' && (!('READY' in window) || w
 RENDER = "async ([t, frame]) => { await window.render(t, frame); }"
 RENDER_AND_COLLECT = "async ([t, frame]) => { window.__ntfText.reset(); await window.render(t, frame); return window.__ntfText.collect(); }"
 TEXT_HOOK = Path(__file__).with_name('data') / 'text_hook.js'
+# Frames re-rendered by --range join the rest of the film, so a patch repeats these settings of the full render.
+PATCH_SETTINGS = ('dpr', 'subframes', 'shutter')
 
 
 class PageHandler(ReviewHandler):
@@ -106,14 +108,20 @@ def _mark_issues(png, issues, scale, target):
     return target
 
 
+def _pillow(feature):
+    """Name the extra to install when a feature needs Pillow and it is absent."""
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError as exc:
+        raise NTFError('render_dependency_missing', f'{feature} 需要 render 依赖中的 Pillow。') from exc
+
+
 def _average(images):
     """Equal-weight mean of PNG frames (motion blur from sub-frame samples)."""
     if len(images) == 1:
         return images[0]
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise NTFError('render_dependency_missing', '--subframes 需要 render 依赖中的 Pillow。') from exc
+    _pillow('--subframes')
+    from PIL import Image
     import io
     mean = None
     for count, raw in enumerate(images, 1):
@@ -168,6 +176,7 @@ def _read_exact(stream, size):
 
 
 def _rgb(png, size):
+    _pillow('--range')
     from PIL import Image
     import io
     with Image.open(io.BytesIO(png)) as image:
@@ -324,6 +333,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         raise NTFError('web_render_parameters', '--range 用于 --text-scan 或局部重渲，不和 --preview-time 一起用。')
     if time_range and text_scan is None and grain:
         raise NTFError('web_render_parameters', '局部重渲沿用整片渲染时的颗粒设置，不另加 --grain；要换颗粒时整支渲染。')
+    if time_range and text_scan is None:
+        _pillow('--range')
     session = _Session(project, page, settings, duration, dpr=dpr, text_check=text_check or text_scan is not None)
     job = project.root / 'work' / ('web_' + uuid.uuid4().hex[:12])
     try:
@@ -426,7 +437,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         destination.parent.mkdir(parents=True, exist_ok=True)
         partial_file.replace(destination)
         asset = project.register_file(destination, 'video', {'type': 'web', 'scene_id': scene_id, 'page': base['page'],
-                                                             'fingerprint': fingerprint, **({'grain': grain} if grain else {})}, slot)
+                                                             'fingerprint': fingerprint, **({'grain': grain} if grain else {}),
+                                                             **{key: options[key] for key in PATCH_SETTINGS}}, slot)
         atomic_json(job / 'render.json', {**base, 'asset_id': asset['id'], 'fingerprint': fingerprint})
         return {'status': 'rendered', **base, **options, 'asset_id': asset['id'], 'path': asset['path']}
     finally:
@@ -491,6 +503,12 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
             or abs(meta['duration_seconds'] - window) > 1.1 / fps:
         raise NTFError('web_patch_base', '已采用的整片和这次的画幅或时长不一致（旁白或时间表改过）；整支重新渲染。',
                        {'base': {k: meta.get(k) for k in ('width', 'height', 'duration_seconds')}, 'expected_duration': window})
+    # Full renders made before these settings were recorded carry none; there is nothing to compare against.
+    mismatched = {key: {'base': asset['source'][key], 'given': options[key]}
+                  for key in PATCH_SETTINGS if key in asset['source'] and asset['source'][key] != options[key]}
+    if mismatched:
+        raise NTFError('web_patch_base', '局部重渲的 --dpr、--subframes、--shutter 须与那支整片相同，否则补上的这一段与其余画面不一致；按 details.settings 里的 base 重试，要换设置就整支重新渲染。',
+                       {'selection_slot': slot, 'settings': mismatched})
     frames = base['frames']
     first = max(0, math.ceil(time_range[0] * fps - 1e-8))
     last = min(frames, math.ceil(min(time_range[1], window) * fps - 1e-8))
@@ -538,6 +556,7 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
     partial_file.replace(destination)
     registered = project.register_file(destination, 'video', {'type': 'web', 'scene_id': scene_id, 'page': base['page'],
                                                               'patch_of': asset['id'], 'range': list(time_range),
+                                                              **{key: options[key] for key in PATCH_SETTINGS},
                                                               **({'grain': grain} if grain else {})}, slot)
     atomic_json(job / 'render.json', {**base, 'asset_id': registered['id'], 'patch_of': asset['id'], 'range': list(time_range)})
     return {'status': 'patched', **base, **options, 'range': list(time_range), 'frames_rendered': last - first,
