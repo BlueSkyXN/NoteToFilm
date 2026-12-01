@@ -119,6 +119,16 @@ class WorkflowTests(unittest.TestCase):
             state["renders"]["sample"] = {"video_path": "renders/sample.mp4"}
         self.assertTrue(status(self.project)["complete"])
 
+    def test_run_before_plan_names_the_missing_step(self):
+        self.project.put_storyboard({"scenes": [{"id": "s01", "narration": "Saved but not planned",
+                                                 "visual_prompt": "A test frame"}]})
+        with self.assertRaises(NTFError) as error:
+            run(self.project, kind="audio")
+        self.assertEqual(error.exception.code, "plan_missing")
+        self.assertIn("ntf plan", str(error.exception))
+        save_plan(self.project, make_plan(self.project))
+        self.assertEqual(run(self.project, kind="video")["executed"], [])   # planned: nothing of this kind to run
+
     def test_project_restored_without_empty_directories_can_import_and_edit(self):
         # Source archives do not retain empty assets/images or views directories.
         (self.project.root / "assets/images").rmdir()

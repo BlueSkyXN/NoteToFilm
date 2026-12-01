@@ -58,6 +58,7 @@
 | `already_complete` | 动作已经完成 | 需要新版本时加 `--force`，会产生新费用 |
 | `action_exists` | `generate` 的 `action_id` 已存在 | 用 `ntf run --action ID` 继续；有意重做时加 `--force` |
 | `no_resumable_task` | `--poll-only` 时没有可续查的任务 | 去掉 `--poll-only` 正常执行 |
+| `plan_missing` | 分镜已保存，还没有生成计划 | 先 `ntf plan PROJECT`，再 `run` |
 | `stale_plan` | 项目设置改了，计划已过期 | 重新 `ntf plan`；已提交的远端任务用 `--poll-only` 取回 |
 | `manual_action` | 这个动作需要 Agent 先准备输入 | 按动作说明写好输入文件，再继续 |
 | `result_not_ready` | 任务还没有可下载的结果 | 稍后 `ntf run` 继续查询 |

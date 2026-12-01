@@ -78,7 +78,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 ## 参数一致性、声音后期与成片判定
 
-生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
+`storyboard` 只保存分镜，`plan` 才生成动作；分镜已有镜头、还没有计划时，`run` 返回 `plan_missing`。生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
 
 `settings`支持`--background-audio ASSET_ID`、`--background-volume`、`--background-start-seconds`、`--background-trim-start`、`--background-duration`、`--background-loop`、`--background-fade-in/out`。`--no-background-audio`移除背景轨；`--loudness-lufs`和`--true-peak-db`设置全片响度处理，`--no-loudness-normalization`关闭归一化。修改后重新plan。这些参数只管单层背景声；`project.json` 里是多层列表时，它们和 `--background-audio` 都报错，要换成单层先执行 `--no-background-audio`。多层背景声和旁白让位（`duck`）写在合成清单的 `background_audio` 列表里，`compose --stems` 另存旁白轨和各层 WAV，写法在 compose Skill 的声音后期说明。
 

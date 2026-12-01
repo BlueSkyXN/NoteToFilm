@@ -34,7 +34,7 @@ ntf install-info --require-audio --require-render --require-web
    ]}
    ```
 
-   `storyboard` 只保存分镜，`plan` 才生成动作。跳过 `plan` 直接 `run --kind audio` 什么都不做，也不报错，下一步会得到 `timing_audio_missing`。
+   `storyboard` 只保存分镜，`plan` 才生成动作；跳过 `plan` 直接 `run` 会返回 `plan_missing`。
 
 2. 按实际配音定片长，并导出页面用的镜头窗口和逐词时间。先把 compose Skill 的[代码动画骨架](../.agents/skills/notetofilm-compose/assets/code-animation/index.html)（`assets/code-animation/`）复制到 `demo/animation/film/`，再导出：骨架自带一份示例 `film-timing.js`，复制晚了会盖掉导出的真实时间表。
 
