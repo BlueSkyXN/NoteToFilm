@@ -6,6 +6,8 @@ CLI 与 Web 分别编号，版本号遵循语义化版本。
 
 ### 变更
 
+- 安装器新增 `--with-web`，装上网页动画渲染所需的 Playwright（浏览器用本机 Chrome，或另装 Chromium）；`install-info --require-web` 检查 Playwright 与 FFmpeg，缺少时返回非零。
+- 分发以安装器和源码包为准：发版不再构建可执行程序，`scripts/build_binary.py` 保留为本机可选工具，它不含网页动画渲染，也不会随源码自动更新。
 - compose：`background_audio` 可以写成 1 到 8 层的列表，底噪、音效、音乐各占一层一起混入；某层加 `duck`（`db`、`ramp_seconds`、`merge_gap_seconds`）时，在各镜旁白播放期间自动压低，窗口按配音实际位置计算并写进 `timeline.json`。原来每个项目要另写预混脚本、导入后再合成，现在一次合成完成。单层写法不变。
 - `compose --stems`：另存旁白轨和每层背景声为渲染目录 `stems/` 下的 WAV，用于分层量电平；不能与 `--plan-only` 同用。`settings` 遇到多层背景声时不再逐项修改，提示改清单。
 - `web-render --text-scan 间隔秒数`：按间隔对整片（或 `--range` 指定的一段）做文字检查，不出静帧；同一处出界、重叠或过小在相邻取样里接连出现时并成一个区间，`spans` 给出类型、文字、起止秒数、取样次数和第一次出现时的标注图。只出现一次的多半是镜头移动途中经过，连续几次的是停住时就有的问题。

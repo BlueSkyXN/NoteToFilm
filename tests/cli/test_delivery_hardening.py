@@ -181,4 +181,15 @@ class BackgroundLayerTests(unittest.TestCase):
         code,stderr=self.call('compose',project.root,'--manifest',self.root/'missing.json','--plan-only','--stems')
         self.assertEqual(code,2);self.assertIn('compose_parameters',stderr)
 
+class InstallInfoTests(unittest.TestCase):
+    def test_require_web_reports_playwright_and_ffmpeg(self):
+        import importlib.util
+        stdout=io.StringIO()
+        with contextlib.redirect_stdout(stdout):code=main(['install-info','--require-web'])
+        result=json.loads(stdout.getvalue())
+        expected=bool(importlib.util.find_spec('playwright') and shutil.which('ffmpeg'))
+        check=next(c for c in result['verification']['checks'] if c['name']=='web_dependencies')
+        self.assertEqual(check['passed'],expected)
+        self.assertEqual(code,0 if expected else 2)
+
 if __name__=='__main__':unittest.main()

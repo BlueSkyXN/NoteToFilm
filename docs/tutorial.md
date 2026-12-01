@@ -7,7 +7,7 @@
 按[仓库 README](../README.md) 从源码运行，或用安装器把 CLI 和七个 Skill 装进客户端。检查依赖：
 
 ```bash
-ntf install-info --require-audio --require-render
+ntf install-info --require-audio --require-render --require-web
 ```
 
 还需要 FFmpeg、ffprobe；代码动画渲染另装 `web` 可选依赖（Playwright）和 Chromium 或 Chrome。

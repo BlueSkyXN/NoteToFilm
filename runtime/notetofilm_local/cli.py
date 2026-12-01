@@ -33,6 +33,7 @@ def parser():
     info = commands.add_parser("install-info", help="Show runtime and local media dependencies")
     info.add_argument('--require-audio', action='store_true')
     info.add_argument('--require-render', action='store_true')
+    info.add_argument('--require-web', action='store_true', help='检查网页动画渲染所需的 Playwright 与 FFmpeg')
     info.add_argument('--font-file')
     info.add_argument('--font-index', type=int, default=0, help='Face index inside a TTC/OTC font collection')
     imp = commands.add_parser("import", help="Copy actual media into the project and register it")
@@ -370,6 +371,8 @@ def dispatch(args):
             checks.append({'name':'audio_dependencies','passed':bool(edge_version and result['ffprobe'])})
         if args.require_render:
             checks.append({'name':'render_dependencies','passed':bool(result['ffmpeg'] and result['ffprobe'] and support['pillow'] and support['ffmpeg_overlay'])})
+        if args.require_web:
+            checks.append({'name':'web_dependencies','passed':bool(result['web_rendering']['playwright'] and result['ffmpeg'])})
         if args.font_file:
             from .text_overlay import _font
             try:

@@ -28,7 +28,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | `.agents/skills/` | 七个 Skill 的唯一源码；`references/` 按需读取，`assets/` 是复制到备稿或项目的模板，`scripts/` 是在 Agent 当前 Python 里运行的只读诊断脚本 | 否 | 改制作方法、设计指引、模板前读对应 `SKILL.md` 和 `docs/skill-layout.md` |
 | `runtime/notetofilm_local/` | `ntf` 实现：项目状态、模型适配器、合成、动效、联系表、网页渲染 | 否 | 新增或修改命令、项目格式、媒体处理前 |
 | `shared/` | `runtime.md`、`project-format.md`、`commands.md` 三份公共说明的维护源 | 否 | 改命令说明或项目格式说明时 |
-| `scripts/` | 源码入口、安装、打包、同步、严格检查、二进制构建 | 否 | 改分发或验证流程前 |
+| `scripts/` | 源码入口、安装、打包、同步、严格检查、可选的本机二进制构建 | 否 | 改分发或验证流程前 |
 | `tests/cli/` | CLI、媒体、Skill 布局与分发回归 | 否 | 改 runtime 或 Skill 结构后补测试 |
 | `configs/` | 通道与路由配置样例（只含环境变量名） | 否 | 新增模型、协议或路由样例时 |
 | `examples/` | 离线媒体样片生成器 | 否 | 改合成行为后核对样片 |
@@ -38,7 +38,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 
 ## 命令
 
-在仓库根执行。`python3` 指装好开发依赖的解释器（如 `.venv/bin/python`）；系统 Python 缺依赖时严格回归会在依赖检查处退出。`ntf` 下文指 `python3 scripts/ntf.py`、安装器生成的命令或 `dist/ntf`。
+在仓库根执行。`python3` 指装好开发依赖的解释器（如 `.venv/bin/python`）；系统 Python 缺依赖时严格回归会在依赖检查处退出。`ntf` 下文指 `python3 scripts/ntf.py` 或安装器生成的命令。
 
 | 命令 | 用途 | 环境要求 |
 |---|---|---|
@@ -46,7 +46,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | `python3 scripts/check_cli.py` | 严格回归：测试数大于零、无失败、无跳过，含 shared 同步检查与分发安装 | 需要 FFmpeg、ffprobe（含 libx264、libmp3lame、aac、png 编码器）；模型与 TTS 使用替身，不联网 |
 | `python3 scripts/sync_skill_references.py --write` / `--check` | 把 `shared/` 同步到七个 Skill 的 `references/` / 只检查 | 无 |
 | `python3 scripts/package.py --output "dist/cli-v<版本>/notetofilm-local-<版本>.zip"` | 生成源码分发包 | 发布附件按 CLI 标签存放，也支持输出到仓库外 |
-| `python3 scripts/build_binary.py` | 构建 `dist/ntf`（指向 `dist/ntf-runtime/ntf`） | 需要 `.[audio,render,build]`；产物与本机平台对应 |
+| `python3 scripts/build_binary.py` | 可选：本机构建 `dist/ntf`，不随发版、不含网页动画渲染 | 需要 `.[audio,render,build]`；产物与本机平台对应 |
 | `python3 examples/create_media_fixture.py --output /new/dir --render` | 离线样片 | 需要 FFmpeg |
 | `ntf web-render PROJECT --page DIR --scene ID` | 网页动画逐帧渲染 | 需要 `.[web]`（Playwright）及 Chromium 或 Google Chrome |
 | `ntf run` / `ntf generate` | 真实图片、视频生成 | 需要网络和私有连接；会产生费用 |
@@ -75,7 +75,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 
 1. 改动 `runtime/`、`tests/cli/`、`.agents/skills/`、`shared/`、`scripts/` 后运行 `python3 scripts/check_cli.py`，要求输出的 `failures`、`errors`、`skipped` 均为 0。
 2. 改动 `shared/` 后先运行 `python3 scripts/sync_skill_references.py --write`。
-3. 改动打包或冻结相关代码后运行 `python3 scripts/build_binary.py`，并执行 `dist/ntf --version`。
+3. 改动安装器或打包代码后，严格回归里的分发安装测试必须通过；改动冻结相关代码（`sys.frozen` 分支）时再运行 `python3 scripts/build_binary.py` 并执行 `dist/ntf --version`。
 4. GitHub Actions 的 `cli-regression` 在推送和 PR 时运行同一个 `check_cli.py`（Ubuntu、Python 3.11）；Web 的 `offline-regression` 只在手动触发工作流时运行。
 5. 回归不启动浏览器；改动 `web_render.py` 或代码动画骨架后，按 `docs/development.md` 的步骤手动渲染一次骨架页。
 6. 合成、动效、联系表等媒体变化另用真实小样检查画面；需要网络、浏览器或付费通道的验证无法执行时，在汇报中写明未验证的部分。

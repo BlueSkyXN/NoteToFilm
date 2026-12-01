@@ -100,7 +100,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
 
-`install-info --require-audio --require-render --font-file FONT`可检查实际入口的依赖与字体可读性，失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
+`install-info --require-audio --require-render --require-web --font-file FONT`可检查实际入口的依赖与字体可读性（`--require-web` 查 Playwright 与 FFmpeg，不启动浏览器），失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
 
 `timing --js FILE` 把正式分镜的镜头窗口（`planned_window`，先 `--apply`）和所采用配音的词边界写成项目内的 ES 模块：`TL`（`dur` 与各镜 `id`、`start`、`dur`、`voice`、`words`，秒从片头算起）、`DUR`、`SC`、`W(id, word, n)`（某镜第 n 次说到 word 这个词的时刻，逐字相同）和 `P(id, phrase, n)`（某镜第 n 次说到短语的时刻：从某个词的开头起，连续几个词拼起来以它开头，忽略空格和标点；词边界常把一句话切成“120 个”“取件”“码”这样的块，用 P 才落得准，“能”也不会落在“功能”上；找不到时两者都报错）。页面里的字和动作落在 `W('s05', '通知')` 或 `P('s05', '通知顾客')` 这样的时刻上，不要自己写按包含关系找词的函数；改旁白或重新 `--apply` 后重新导出。词边界缺失的镜头列在 `scenes_without_words`，那几镜用 `SC[id].voice` 加秒数。
 

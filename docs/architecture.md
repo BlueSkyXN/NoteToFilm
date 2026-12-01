@@ -109,9 +109,9 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 ## 分发形态
 
 - **源码入口**：`python3 scripts/ntf.py`。
-- **安装器**：`scripts/install.py` 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 写入实际命令位置。
+- **安装器**：`scripts/install.py` 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 写入实际命令位置；`--with-audio`、`--with-render`、`--with-web` 分别装配音、文字渲染和网页动画渲染的依赖。对外分发以它和源码包为准。
 - **源码包**：`scripts/package.py`，只收集 CLI 与 Skill 相关文件。
-- **可执行程序**：`scripts/build_binary.py` 生成 `dist/ntf`，不需要 Python，FFmpeg 仍用本机安装；网页渲染需要源码或安装器环境。
+- **可执行程序（可选）**：`scripts/build_binary.py` 在本机生成 `dist/ntf`，不需要 Python，FFmpeg 仍用本机安装；不含网页渲染，不随发版提供，源码更新后不会自动跟上。
 
 开发与发版步骤见[开发与发版](development.md)。
 

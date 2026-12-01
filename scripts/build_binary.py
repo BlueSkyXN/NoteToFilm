@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """用 PyInstaller 把 ntf 打成可执行程序：dist/ntf 指向 dist/ntf-runtime/ntf。
 
+可选的本机工具，不随发版提供；不含网页动画渲染，源码更新后要手动重建。
+
 在已安装运行依赖的环境执行，例如：
     python3 -m pip install -e '.[audio,render,build]'
     python3 scripts/build_binary.py
