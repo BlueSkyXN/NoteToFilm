@@ -430,6 +430,8 @@ def dispatch(args):
                for v in background_updates.values()):
             raise NTFError('settings_parameters','Background timing and volume must be finite nonnegative values.')
         if args.background_audio:
+            if isinstance(document.get('background_audio'), list):
+                raise NTFError('settings_parameters','background_audio 是多层列表，--background-audio 会把它换成单层；要保留列表请直接编辑 project.json 或合成清单，要换掉请先执行 --no-background-audio。')
             asset = project.state['assets'].get(args.background_audio)
             if not asset or not asset['metadata'].get('has_audio'):
                 raise NTFError('settings_parameters','background-audio must select an imported asset containing audio.')

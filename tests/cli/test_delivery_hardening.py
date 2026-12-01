@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -155,11 +156,32 @@ class BackgroundLayerTests(unittest.TestCase):
         self.assertIsInstance(timeline['background_audio'],dict)
         self.assertIsNone(timeline['background_audio']['duck'])
         self.assertNotIn('stems',result)
+    def test_duck_envelope_moves_in_small_steps(self):
+        # eval=frame keeps one gain for a whole frame; with the decoder's frames a 0.2 s ramp took three jumps of up to 10 dB.
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=1000:duration=4','-y',str(self.root/'tone.wav')],check=True)
+        self.manifest['background_audio']=[{'path':'tone.wav','volume':.5,'duck':{'db':-20,'ramp_seconds':.2}}]
+        result=compose(self.root,self.manifest,self.root/'ramp',stems=True)
+        raw=subprocess.run(['ffmpeg','-v','error','-ss','1.25','-i',result['stems'][1]['path'],'-t','0.5','-ac','1','-ar','48000',
+                            '-f','s16le','-'],capture_output=True,check=True).stdout
+        # Levels per millisecond: a linear ramp is steepest in dB at its bottom, under 0.4 dB per millisecond here.
+        levels=[20*math.log10(max(1,(sum(v*v for v in values)/len(values))**.5)) for values in struct.iter_unpack('<'+'h'*48,raw)]
+        self.assertLess(max(abs(b-a) for a,b in zip(levels,levels[1:])),1.5)
+    def test_envelope_frames_are_cut_only_for_ducked_layers(self):
+        from notetofilm_local import audio_post
+        duck={'db':-20,'ramp_seconds':.2,'merge_gap_seconds':1.5,'windows':[[1.5,2.5]]}
+        layer={'path':'music.wav','start_seconds':0.,'trim_start':0.,'duration_seconds':4.,'loop':False,'volume':.5,
+               'fade_in_seconds':0.,'fade_out_seconds':0.,'duck':duck,'metadata':{}}
+        filters=audio_post.final_audio_arguments({},[layer,{**layer,'duck':None}],4)[1].split(';')
+        self.assertIn(f"asetnsamples=n={audio_post.ENVELOPE_SAMPLES},volume='0.50000*(1-0.90000*",filters[0])
+        self.assertIn(',volume=0.5,adelay=',filters[1]);self.assertNotIn('asetnsamples',filters[1])
     def test_invalid_layers_name_the_layer(self):
         cases=[([],'1 to 8'),([{'path':'room.wav','loop':True}]*9,'1 to 8'),
                ([{'path':'room.wav','loop':True,'duck':{'db':3}}],'background_audio[0]'),
                ([{'path':'room.wav','loop':True},{'path':'room.wav','loop':True,'duck':{'ramp':.5}}],'background_audio[1]'),
-               ([{'path':'room.wav','loop':True,'duck':{'ramp_seconds':0}}],'ramp_seconds')]
+               ([{'path':'room.wav','loop':True,'duck':{'ramp_seconds':0}}],'ramp_seconds'),
+               ([{'path':'room.wav','loop':True,'ducn':{'db':-20}}],'unknown field ducn; did you mean duck?'),
+               ([{'path':'room.wav','loop':True,'fade_in_second':.2}],'did you mean fade_in_seconds?'),
+               ([{'path':'room.wav','loop':True,'Volume':.2}],'did you mean volume?')]
         for index,(layers,message) in enumerate(cases):
             with self.subTest(index=index):
                 self.manifest['background_audio']=layers
@@ -167,6 +189,18 @@ class BackgroundLayerTests(unittest.TestCase):
                     compose(self.root,self.manifest,self.root/f'invalid-{index}',render=False)
                 self.assertEqual(error.exception.code,'background_audio_invalid')
                 self.assertIn(message,str(error.exception))
+    def test_asset_metadata_on_a_resolved_layer_is_not_a_misspelling(self):
+        # After selection is resolved a layer carries the asset's own metadata, whose names are not mix fields.
+        from notetofilm_local.audio_post import plan_background
+        project=init_project(self.root/'project-resolved','Fixture')
+        music=project.import_asset(self.root/'music.wav','audio','film.music')
+        resolved=project.resolve([{'selection':'film.music','volume':.2,'duck':{'db':-10}}])
+        layer=resolved[0]
+        self.assertEqual((layer['asset_id'],layer['has_audio']),(music['id'],True))
+        planned=plan_background(project.root,layer,4,{})
+        self.assertEqual((planned['duck']['db'],planned['volume']),(-10,.2))
+        planned=plan_background(project.root,{**layer,'note':'room tone'},4,{})   # other keys stay the author's business
+        self.assertTrue(Path(planned['path']).is_file())
     def call(self,*args):
         stderr=io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(stderr):code=main([*map(str,args)])
@@ -178,8 +212,22 @@ class BackgroundLayerTests(unittest.TestCase):
         atomic_json(project.root/'project.json',document)
         code,stderr=self.call('settings',project.root,'--background-volume','0.2')
         self.assertEqual(code,2);self.assertIn('settings_parameters',stderr)
+        self.assertEqual(json.loads((project.root/'project.json').read_text(encoding='utf-8'))['background_audio'],document['background_audio'])
         code,stderr=self.call('compose',project.root,'--manifest',self.root/'missing.json','--plan-only','--stems')
         self.assertEqual(code,2);self.assertIn('compose_parameters',stderr)
+    def test_settings_selection_keeps_a_layer_list_until_it_is_removed(self):
+        project=init_project(self.root/'project-list','Fixture')
+        document=json.loads((project.root/'project.json').read_text(encoding='utf-8'))
+        document['background_audio']=[{'asset_id':'a','duck':{'db':-10}},{'asset_id':'b'}]
+        atomic_json(project.root/'project.json',document)
+        code,stderr=self.call('settings',project.root,'--background-audio','a')
+        self.assertEqual(code,2);self.assertIn('settings_parameters',stderr);self.assertIn('--no-background-audio',stderr)
+        self.assertEqual(json.loads((project.root/'project.json').read_text(encoding='utf-8'))['background_audio'],document['background_audio'])
+        asset=project.import_asset(self.root/'room.wav','audio')
+        self.assertEqual(self.call('settings',project.root,'--no-background-audio')[0],0)
+        code,stderr=self.call('settings',project.root,'--background-audio',asset['id'])
+        self.assertEqual(code,0,stderr)
+        self.assertEqual(json.loads((project.root/'project.json').read_text(encoding='utf-8'))['background_audio'],{'asset_id':asset['id']})
 
 class InstallInfoTests(unittest.TestCase):
     def test_require_web_reports_playwright_and_ffmpeg(self):

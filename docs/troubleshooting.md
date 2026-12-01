@@ -9,7 +9,7 @@
 | code | 原因 | 处理 |
 |---|---|---|
 | `audio_dependency_missing` | 没装 Edge TTS | 安装 `audio` extra，或安装器加 `--with-audio` |
-| `render_dependency_missing`、`text_dependency_missing` | 动效、联系表、子帧模糊或 Pillow 字幕需要 Pillow | 安装 `render` extra，或安装器加 `--with-render` |
+| `render_dependency_missing`、`text_dependency_missing` | 动效、联系表、子帧模糊、网页动画局部重渲（`--range`）或 Pillow 字幕需要 Pillow | 安装 `render` extra，或安装器加 `--with-render` |
 | `web_dependency_missing` | 没装 Playwright | 安装 `web` extra，或安装器加 `--with-web` |
 | `web_browser_missing` | 找不到无头浏览器 | 安装 Google Chrome，或执行 `python -m playwright install chromium` |
 | `media_tool_missing` | 找不到 `ffmpeg` 或 `ffprobe` | 安装 FFmpeg 并确认在 `PATH` 中；`ntf install-info` 显示实际找到的路径 |

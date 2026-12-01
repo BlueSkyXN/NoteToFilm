@@ -107,11 +107,11 @@ ntf inspect PROJECT/assets/audio/score_….wav --audio-check --drop 8.0 --output
 ]
 ```
 
-- 每一层的字段和单层写法相同：`volume`（线性倍数，0.13 约 −18 dB，0.05 约 −26 dB）、`start_seconds`、`trim_start`、`duration_seconds`、`loop`、`fade_in_seconds`、`fade_out_seconds`。
+- 每一层的字段和单层写法相同：`volume`（线性倍数，0.13 约 −18 dB，0.05 约 −26 dB）、`start_seconds`、`trim_start`、`duration_seconds`、`loop`、`fade_in_seconds`、`fade_out_seconds`。字段名与其中某个只差一个字符时（如 `ducn`），合成报错并提示正确写法。
 - `duck` 只加在要让位的层上，通常是音乐。`db` 是旁白期间再降低多少（−60 到 0，默认 −10）；`ramp_seconds` 是降低和恢复的过渡（默认 0.6），旁白开始时已经降到位；两段旁白的间隔短于 `merge_gap_seconds`（默认 1.5）时当作一段，音乐不在短停顿里反复升降。
 - 旁白窗口取各镜 `audio` 配音的实际起止，模型原声（`native`）不计入。算出的窗口写在 `timeline.json` 的 `background_audio[].duck.windows`，`--plan-only` 也会写出，可以先看窗口再渲染。剪辑、旁白或转场改了，重新合成即可，窗口跟着新的时间表走。
 - 几个零散音效可以各占一层，用 `start_seconds` 定位（呼啸声提前到最响点对准切点）。音效多时写进 `ntf score` 脚本的音效总线，导出成一层。`ntf score` 的输出已做过母带处理，放进来同样用 `volume` 定电平。
-- `ntf settings --background-audio` 只管单层；多层写在合成清单里，或直接编辑 project.json。
+- `ntf settings --background-audio` 只管单层；project.json 里已是多层列表时它报错并保留列表，要换成单层先执行 `--no-background-audio`。多层写在合成清单里，或直接编辑 project.json。
 
 起点参数：音乐在无旁白处约 −18 dB（`volume` 约 0.13），旁白期间再降 6–12 dB（`duck.db` −6 到 −12），过渡 0.3–1 秒。旁白片按结果核对：说话时配乐合计比人声低 15 dB 以上，铺底长音更低，或者说话时停掉、只在开头、转折和结尾出现；压在说话上的音效比人声低 10 dB 以上。这些是第一次试混的起点，按曲子的鼓点、旋律和低频调整，突出的鼓点和旋律即使平均电平低也会干扰人声。只有室内底噪时不必设让位。
 

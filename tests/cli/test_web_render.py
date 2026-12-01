@@ -107,6 +107,14 @@ class WebRenderEntryTests(unittest.TestCase):
                     self.assertEqual(self.code(page='animation/s01', scene_id='s01', duration=3, **options), 'web_render_parameters')
             session.assert_not_called()
 
+    def test_range_needs_pillow_before_starting_a_browser(self):
+        with mock.patch.dict(sys.modules, {'PIL': None, 'PIL.Image': None}), mock.patch.object(web_render, '_Session') as session:
+            with self.assertRaises(NTFError) as error:
+                web_render.web_render(self.project, 'animation/s01', scene_id='s01', duration=3, time_range='1-2')
+        self.assertEqual((error.exception.code, str(error.exception)),
+                         ('render_dependency_missing', '--range 需要 render 依赖中的 Pillow。'))
+        session.assert_not_called()
+
     def test_scan_spans_merge_consecutive_samples(self):
         hits = {('CUT', 'title'): [[1.0, [0, 0, 1, 1], 'a.png'], [1.25, [0, 0, 1, 1], None], [1.5, [0, 0, 1, 1], None],
                                    [4.0, [0, 0, 1, 1], 'b.png']],
@@ -229,6 +237,27 @@ class WebRenderEntryTests(unittest.TestCase):
             return max(raw) - min(raw)
         self.assertGreater(spread(.75), 20)   # 新画的帧补上整片的颗粒
         self.assertLess(spread(1.5), 8)       # 拼回的旧帧不再叠一层
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_patch_repeats_the_render_settings_of_the_full_render(self):
+        output = {'width': 160, 'height': 90, 'fps': 10}
+        settings = {'dpr': 2, 'subframes': 3, 'shutter': .4}
+        session = self.fake_session(png_for_time=lambda t: self.png((30, 30, 250)), duration=2.0)
+        with mock.patch.object(web_render, '_Session', session):
+            full = web_render.web_render(self.project, 'animation/s01', scene_id='s01', **settings, **output)
+            state = json.loads((self.project.root / 'state.json').read_text())
+            self.assertEqual({key: state['assets'][full['asset_id']]['source'][key] for key in web_render.PATCH_SETTINGS}, settings)
+            for options in ({}, {'dpr': 2}, {'dpr': 2, 'subframes': 3}, {'dpr': 2, 'subframes': 3, 'shutter': .5}):
+                with self.subTest(options=options), self.assertRaises(NTFError) as error:
+                    web_render.web_render(self.project, 'animation/s01', scene_id='s01', time_range='0.5-1', **options, **output)
+                self.assertEqual(error.exception.code, 'web_patch_base')
+                changed = {key for key, value in options.items() if value != settings[key]}
+                self.assertEqual(set(error.exception.details['settings']), set(web_render.PATCH_SETTINGS) - set(options) | changed)
+            self.assertEqual(json.loads((self.project.root / 'state.json').read_text())['selection']['web.s01'], full['asset_id'])
+            patched = web_render.web_render(self.project, 'animation/s01', scene_id='s01', time_range='0.5-1', **settings, **output)
+        self.assertEqual((patched['status'], patched['base_asset_id']), ('patched', full['asset_id']))
+        state = json.loads((self.project.root / 'state.json').read_text())
+        self.assertEqual({key: state['assets'][patched['asset_id']]['source'][key] for key in web_render.PATCH_SETTINGS}, settings)
 
     def test_text_analysis_flags_cut_bleed_overlap_and_tiny_text(self):
         box = lambda text, x0, y0, x1, y1, size=30, **extra: {'text': text, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1,

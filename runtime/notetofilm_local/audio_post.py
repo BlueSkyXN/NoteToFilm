@@ -6,6 +6,10 @@ from .media import probe, project_path
 
 MAX_LAYERS = 8
 DUCK_FIELDS = {'db', 'ramp_seconds', 'merge_gap_seconds'}
+MIX_FIELDS = ('start_seconds', 'trim_start', 'duration_seconds', 'loop', 'volume',
+              'fade_in_seconds', 'fade_out_seconds', 'duck')
+LAYER_FIELDS = {'path', *MIX_FIELDS}
+ENVELOPE_SAMPLES = 64
 
 
 def _number(raw, name, default=0.0, label='background_audio'):
@@ -38,6 +42,7 @@ def _layer(root, raw, total, cache, label):
         raise NTFError('background_audio_invalid', f'{label} requires a resolved project-local audio path.')
     path = project_path(root, raw['path'])
     info = probe(path)
+    _misspelled(raw, label, LAYER_FIELDS | {'asset_id', 'kind', 'sha256'} | set(info))
     available = info.get('audio_duration_seconds', info.get('duration_seconds', 0))
     if not info.get('has_audio') or not available:
         raise NTFError('background_audio_invalid', f'{label}: selected background media has no measurable audio.')
@@ -62,6 +67,36 @@ def _layer(root, raw, total, cache, label):
             'duration_seconds': duration, 'loop': loop, 'volume': _number(raw, 'volume', .15, label),
             'fade_in_seconds': fade_in, 'fade_out_seconds': fade_out, 'duck': _duck(raw.get('duck'), label),
             'metadata': info}
+
+
+def _misspelled(raw, label, known):
+    """Reject a key that differs from a mix field by one typed character, such as ``ducn`` for ``duck``.
+
+    Other keys are left alone: once selection is resolved, a layer also carries the
+    asset's own metadata, whose names are open-ended and can merely resemble a mix field.
+    """
+    for key in raw:
+        if key in known or not isinstance(key, str):
+            continue
+        name = key.replace('_', '').lower()
+        match = next((field for field in MIX_FIELDS if _one_typo_apart(name, field.replace('_', '').lower())), None)
+        if match:
+            raise NTFError('background_audio_invalid', f'{label}: unknown field {key}; did you mean {match}?',
+                           {'field': key, 'suggested': match})
+
+
+def _one_typo_apart(a, b):
+    """Whether one inserted, deleted or replaced character, or two swapped neighbours, separates the names."""
+    if a == b:   # the same name in another case
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) != len(b):
+        shorter, longer = (a, b) if len(a) < len(b) else (b, a)
+        return any(longer[:index] + longer[index + 1:] == shorter for index in range(len(longer)))
+    differing = [index for index, (x, y) in enumerate(zip(a, b)) if x != y]
+    return len(differing) == 1 or (len(differing) == 2 and differing[1] == differing[0] + 1
+                                   and a[differing[0]] == b[differing[1]] and a[differing[1]] == b[differing[0]])
 
 
 def _merge(windows, gap):
@@ -99,15 +134,17 @@ def plan_background(root, raw, total, cache, voice_windows=()):
 
 
 def _gain(layer):
-    """Constant volume, or a per-frame envelope that dips under narration.
+    """The volume filter: constant, or a per-frame envelope that dips under narration.
 
     The envelope reaches the full dip at each window's start, ramping down over
     ``ramp_seconds`` before it and back up over ``ramp_seconds`` after its end.
     Times are local to the layer, whose stream starts at its own start_seconds.
+    ``eval=frame`` holds one value for a whole frame, and frames of a decoded file
+    span tens of milliseconds, so the envelope gets frames of its own short length.
     """
     duck = layer['duck']
     if not duck:
-        return f"{layer['volume']}"
+        return f"volume={layer['volume']}"
     ramp, offset, length = duck['ramp_seconds'], layer['start_seconds'], layer['duration_seconds']
     terms = []
     for start, end in duck['windows']:
@@ -116,11 +153,12 @@ def _gain(layer):
             continue
         terms.append(f'clip(min((t-({start - ramp:.3f}))/{ramp:.3f},(({end + ramp:.3f})-t)/{ramp:.3f}),0,1)')
     if not terms:
-        return f"{layer['volume']}"
+        return f"volume={layer['volume']}"
     while len(terms) > 1:   # a balanced max() tree keeps the expression shallow for long films
         terms = [f'max({a},{b})' for a, b in zip(terms[::2], terms[1::2])] + (terms[-1:] if len(terms) % 2 else [])
     depth = 1 - 10 ** (duck['db'] / 20)
-    return f"'{layer['volume']:.5f}*(1-{depth:.5f}*{terms[0]})':eval=frame"
+    return (f"asetnsamples=n={ENVELOPE_SAMPLES},"
+            f"volume='{layer['volume']:.5f}*(1-{depth:.5f}*{terms[0]})':eval=frame")
 
 
 def final_audio_arguments(settings, background, total, stems=False):
@@ -145,7 +183,7 @@ def final_audio_arguments(settings, background, total, stems=False):
         duration = layer['duration_seconds']
         chain = (f"[{index}:a:0]atrim=start={layer['trim_start']}:duration={duration},asetpts=PTS-STARTPTS,"
                  'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,'
-                 f"volume={_gain(layer)}")
+                 f"{_gain(layer)}")
         if layer['fade_in_seconds']:
             chain += f",afade=t=in:st=0:d={layer['fade_in_seconds']}"
         if layer['fade_out_seconds']:
