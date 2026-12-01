@@ -10,7 +10,7 @@
 ntf install-info --require-audio --require-render --require-web
 ```
 
-还需要 FFmpeg、ffprobe。第 2 节的代码动画渲染另需 `web` 可选依赖（Playwright）和 Chromium 或本机 Chrome：源码环境里执行 `python3 -m pip install -e '.[web]'`，本机没有 Chrome 时再执行 `python -m playwright install chromium`。`ntf install-info` 的 `web_rendering.playwright` 有版本号表示已装。
+还需要 FFmpeg、ffprobe。第 2 节的代码动画渲染另需 `web` 可选依赖（Playwright）和 Chromium 或本机 Chrome：下面用到的子帧模糊（`--subframes`）和局部重渲（`--range`）还要 `render` 可选依赖（Pillow）。源码环境里执行 `python3 -m pip install -e '.[web,render]'`，本机没有 Chrome 时再执行 `python -m playwright install chromium`。`ntf install-info` 的 `web_rendering.playwright` 有版本号表示已装。
 
 ## 2. 先做一支不花钱的片子
 

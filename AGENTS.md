@@ -48,7 +48,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | `python3 scripts/package.py --output "dist/cli-v<版本>/notetofilm-local-<版本>.zip"` | 生成源码分发包 | 发布附件按 CLI 标签存放，也支持输出到仓库外 |
 | `python3 scripts/build_binary.py` | 可选：本机构建 `dist/ntf`，不随发版、不含网页动画渲染 | 需要 `.[audio,render,build]`；产物与本机平台对应 |
 | `python3 examples/create_media_fixture.py --output /new/dir --render` | 离线样片 | 需要 FFmpeg |
-| `ntf web-render PROJECT --page DIR --scene ID` | 网页动画逐帧渲染 | 需要 `.[web]`（Playwright）及 Chromium 或 Google Chrome |
+| `ntf web-render PROJECT --page DIR --scene ID` | 网页动画逐帧渲染 | 需要 `.[web]`（Playwright）及 Chromium 或 Google Chrome；`--subframes`、`--range` 另需 `.[render]` |
 | `ntf run` / `ntf generate` | 真实图片、视频生成 | 需要网络和私有连接；会产生费用 |
 | `ntf audio` | Edge TTS 配音 | 需要网络；不收费 |
 
