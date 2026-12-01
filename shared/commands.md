@@ -1,6 +1,6 @@
 # NoteToFilm CLI 命令
 
-先读本 Skill 的 `runtime.md`，使用其中给出的实际命令路径。下面的 `ntf` 代表 NoteToFilm CLI 的这条命令。命令输出 JSON；发生错误时读取 `code`、`message` 和具体信息，不把错误输出当成媒体结果。
+先读本 Skill 的 `runtime.md`，使用其中给出的实际命令路径。下面的 `ntf` 代表 NoteToFilm CLI 的这条命令。命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
 
 公司调用失败时读取 `details.diagnostic`：`category` 是错误类别，`submission_outcome` 表示提交结果是否确定，`request_id` 用于关联网关记录，`next_action` 给出处理方向。`reported_layer` 仅记录响应声明的层级；404 不能直接推定模型不支持。生成结果为 unknown 时先核查任务或用量，已有任务 ID 时继续原任务。
 
@@ -62,7 +62,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `run --kind audio|image|video|compose`选择阶段；`--scene ID`可重复，使用固定ID。`--submit-only`只启动待执行动作，跳过已有远端任务；`--poll-only`只查询或下载已有任务，不能与retry/force并用。`--max-new-actions N`限制本次创建的动作数；`--stop-on-error`在失败或结果不明后停止本批。恢复始终使用已记录的原任务。
 
-`routes`、`generate`、`run`接受`--config ROUTES`。ROUTES保存模型、协议、能力和认证环境变量名，不含地址和密钥。地址和密钥依次来自环境变量、NoteToFilm 根目录 `.env`，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
+`routes`、`generate`、`run`接受`--config ROUTES`，也可设置 `NTF_CONFIG`。ROUTES保存模型、协议、能力和认证环境变量名，不含密钥。密钥取认证引用的环境变量；环境变量没有设置时，命令启动时读入 `.env`（读取顺序见 `runtime.md`）。地址依次取 ROUTES 里直接写的 `base_url`、`base_url_env` 指向的环境变量，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源和实际读取的 `env_files`。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
 
 `settings`不带修改参数时读取项目默认值。声音可控voice/rate/volume/pitch，画幅可控width/height/fps，文字可控subtitles（sidecar、burn、embed、none）/subtitle-renderer/font-file/font-index（TTC/OTC 合集中的字形序号，默认 0）/font-size（ASS 单位，按画幅高度换算，720p 下 13 约 33 像素），音轨可控audio-tracks（single或dual），路由可控image-route/video-route。修改后重新plan；字体和配字时点仍在合成清单中明确。
 

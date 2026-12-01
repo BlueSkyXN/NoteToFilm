@@ -19,7 +19,7 @@ description: "从材料制作完整视频，或修改、继续本地视频项目
    设计定下来、开始制作素材之前，用五六行白话把开工计划告诉用户，写法见 direct 设计备稿的“开工计划”。用户已经说清给谁看、用在哪时，发完接着做，不等回复；用户插话时按用户的意见调整。用途或观众是推测出来的，或者有两种合理理解、会改变全片主角或必讲事实时，先问这一处再开工，做法见 prepare。花费、安装依赖等授权问题照原有规则先问。
 7. 按 [依赖与修改](references/dependencies.md) 选择制作顺序。分镜驱动的制作在正式分镜保存后执行 `ntf plan PROJECT`；特殊依赖使用 `--file FILE`。探索方向时可先用独立 `generate` 取得候选，再更新正式分镜并用显式清单合成。
 8. 需要按旁白定片长时，先 `ntf run PROJECT --kind audio`，再 `ntf timing PROJECT --apply` 按实测校准并重新 plan。视频先行探索时，先选有效动作，再按真实配音安排剪辑窗口。读取所需媒体 Skill，按 `ntf ready PROJECT` 执行具体动作；公司通道调用传实际配置文件。
-9. 使用 `ntf run PROJECT --action ID --config FILE --wait-seconds 20` 执行或查询；批次用kind/scene、submit-only/poll-only、max-new-actions与stop-on-error控制。地址与凭据来自环境变量、NoteToFilm 根目录 `.env` 或即时读取的 Codex 配置，`ntf routes` 显示每条路由的来源；临时换用另一份私有连接时加 `--connections-file`。只要旧动作仍可查询就继续它，不用新提交模拟轮询。
+9. 使用 `ntf run PROJECT --action ID --config FILE --wait-seconds 20` 执行或查询；批次用kind/scene、submit-only/poll-only、max-new-actions与stop-on-error控制。地址与凭据来自环境变量、启动时读入的 `.env`（当前目录，其次源码根目录）或即时读取的 Codex 配置，`ntf routes` 显示每条路由的来源和实际读取的 `env_files`；临时换用另一份私有连接时加 `--connections-file`。只要旧动作仍可查询就继续它，不用新提交模拟轮询。
 10. 每次取得实际文件后登记结果，审阅可用范围，再查看状态和下一步。同一项目写 state 的 CLI 串行执行；远端任务可通过批次提交后继续在服务端并行，只读媒体检查可并行。最终合成等待已采用的实际媒体。
 11. 改变正式旁白、事实或屏幕文字时回到导演方法，保存主记录。分镜工作流重新 plan；独立候选路线更新正式分镜和合成清单，保留已有动作与素材。返工前先判断问题在哪一层（因果缺失改材料或文案，画面任务不清改分镜，人物道具漂移改参考，动作穿帮改动作范围或素材，转场不顺先看前后主体与方向，节奏拖沓删重复），direct 的常见做法里有完整的诊断表；只重做实际受影响的部分。用户只批评某一层（例如用途或节奏）时只改那一层，换介质、换风格或重排结构作为单独的决定先问。交给用户看的样片要能独立看懂：有开头交代、有结尾落点，不交没头没尾的中段。
 

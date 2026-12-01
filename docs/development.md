@@ -71,7 +71,7 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 | 新增依赖 | 放进可选 extra，说明用途；基础命令保持只依赖标准库 |
 | 复用第三方代码或文本 | 在根目录 `THIRD_PARTY_NOTICES.md` 登记来源、协议、位置并附原许可文本；只复用与 GPL-3.0-or-later 兼容的内容 |
 
-真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略），生图连接读取 Codex 配置。过程记录放 `local/`，不提交。
+真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略；`ntf` 先读当前目录的 `.env` 再读它，见[通道配置说明](company-protocols.md)），生图连接读取 Codex 配置。过程记录放 `local/`，不提交。
 
 ## 端到端制作验证
 

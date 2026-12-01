@@ -30,8 +30,8 @@
 | `adapter_unconfigured` | 路由没有选择适配器 | 按网关实际接口填写 `adapter`，不会根据模型名推断 |
 | `auth_unconfirmed` | 认证方式仍是 `unconfirmed` | 填写 `bearer`、`header` 或 `none` |
 | `capability_unknown` | 能力、参考图上限或 `supports_mask` 未确认 | 按网关约定填写能力；未实测的组合不要标为可用 |
-| `connection_missing` | 路由没有可用地址 | 在 `.env` 或环境变量中设置对应的 `*_BASE_URL`，或为连接声明 `codex_provider`；`ntf routes` 显示每条路由的来源 |
-| `credential_missing` | 认证引用的环境变量没有值 | 在 `.env` 或环境变量中设置；`ntf routes` 的 `credential` 为 `missing` 时就是这个问题 |
+| `connection_missing` | 路由没有可用地址 | 在 `.env` 或环境变量中设置对应的 `*_BASE_URL`，或为连接声明 `codex_provider`；`ntf routes` 显示每条路由的来源和实际读取的 `env_files` |
+| `credential_missing` | 认证引用的环境变量没有值 | 在 `.env` 或环境变量中设置；`ntf routes` 的 `credential` 为 `missing` 时就是这个问题。`.env` 按当前目录、源码根目录的顺序读取，安装器装出的 `ntf` 只读当前目录（或 `NTF_ENV_FILE` 指定的文件）；`env_files` 可以核对实际读到了哪个 |
 | `codex_config_missing`、`codex_config_invalid`、`codex_provider_missing` | 读不到 Codex 配置，或其中没有指定的 provider、`base_url` | 检查 `~/.codex/config.toml`（或 `$CODEX_HOME`），也可以改用环境变量提供地址与令牌 |
 | `connection_invalid`、`url_invalid`、`endpoint_origin` | 地址带了凭据、查询参数，或提交与查询路径指向其他域名 | 地址只写协议、域名和前缀；绝对路径必须与配置地址同源 |
 | `connections_format`、`connections_binding` | `--connections-file` 文件格式不对、连接 ID 对不上，或路由没有声明专用的 `auth.env` | 文件需为 `{"connections": {"ID": {"base_url", "credentials": {"api_key"}}}}`，ID 与路由配置一致，路由声明 `auth.env` |
