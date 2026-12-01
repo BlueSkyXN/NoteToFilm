@@ -10,34 +10,54 @@
 ntf install-info --require-audio --require-render --require-web
 ```
 
-还需要 FFmpeg、ffprobe；代码动画渲染另装 `web` 可选依赖（Playwright）和 Chromium 或 Chrome。
+还需要 FFmpeg、ffprobe。第 2 节的代码动画渲染另需 `web` 可选依赖（Playwright）和 Chromium 或本机 Chrome：源码环境里执行 `python3 -m pip install -e '.[web]'`，本机没有 Chrome 时再执行 `python -m playwright install chromium`。`ntf install-info` 的 `web_rendering.playwright` 有版本号表示已装。
 
 ## 2. 先做一支不花钱的片子
 
-配音用 Edge TTS（联网、免费），画面用代码动画，不调用付费的图像和视频接口。
+配音用 Edge TTS（联网、免费），画面用代码动画，不调用付费的图像和视频接口。整支片子写成 `demo/animation/film/` 里的一个页面，渲染后登记为采用位 `web.film`，分镜的每一镜从这段视频里取自己的一段。下面的命令在存放 `demo/` 的目录里执行。
 
-1. 建项目，写正式分镜（每镜的旁白和画面任务），配音并按实测定片长：
+1. 建项目，保存分镜，生成计划，再配音。画面由代码动画提供的镜头用 `visuals` 指向 `web.film`，`ntf plan` 就不会给它排生图、生视频的动作；不写 `visuals` 的镜头会按 `visual_prompt` 排生图，要走付费通道。
 
    ```bash
    ntf init demo --title 示例
    ntf storyboard demo --file storyboard.json
+   ntf plan demo
    ntf run demo --kind audio
-   ntf timing demo --apply
-   ntf timing demo --js animation/film/film-timing.js
    ```
 
-2. 把 compose Skill 的代码动画骨架（`assets/code-animation/`）复制到 `demo/animation/film/`。只有图形时从 `index.html` 改起；要和视频片段同屏时用 `hybrid.html`（第 3 节）。字和动作写在 `W('镜头', '词')`（单个词）或 `P('镜头', '短语')` 上，落在说到它的那一刻。
-3. 渲染、合成、检查：
+   分镜示例，旁白换成自己的材料（`trim_start` 下一步再填）：
+
+   ```json
+   {"schema_version": 1, "scenes": [
+     {"id": "s01", "narration": "通知已到，包裹还在推车上。", "visuals": [{"selection": "web.film", "trim_start": 0}]},
+     {"id": "s02", "narration": "先上架，再发通知，顾客到店就能取走。", "visuals": [{"selection": "web.film", "trim_start": 0}]}
+   ]}
+   ```
+
+   `storyboard` 只保存分镜，`plan` 才生成动作；跳过 `plan` 直接 `run` 会返回 `plan_missing`。
+
+2. 按实际配音定片长，并导出页面用的镜头窗口和逐词时间。先把 compose Skill 的[代码动画骨架](../.agents/skills/notetofilm-compose/assets/code-animation/index.html)（`assets/code-animation/`）复制到 `demo/animation/film/`，再导出：骨架自带一份示例 `film-timing.js`，复制晚了会盖掉导出的真实时间表。
 
    ```bash
-   ntf web-render demo --page animation/film --scene film --text-scan 0.25   # 先扫一遍出界、重叠和过小的字
-   ntf web-render demo --page animation/film --scene film --subframes 4
-   ntf plan demo && ntf run demo --kind compose
-   ntf inspect FILM --scan --timeline TIMELINE
-   ntf sheet FILM --output review/sheet --timeline TIMELINE
+   mkdir -p demo/animation && cp -R <compose Skill 目录>/assets/code-animation demo/animation/film
+   ntf timing demo --apply --js animation/film/film-timing.js
    ```
 
-   合成清单的写法见 compose Skill；`FILM`、`TIMELINE` 是合成返回的成片和时间表。之后只改了某几秒，用 `--range 开始-结束` 只重渲那一段，拼回已采用的整片。
+   然后把每镜的 `trim_start` 填成它在整片里的开始秒数，即 `timing --apply` 写进分镜的 `planned_window.start`（例如两镜各 4 秒时，s02 填 4）。在项目里当前的 `demo/storyboard.json` 上改，改好再用 `ntf storyboard demo --file FILE` 保存；拿定片长之前的旧文件保存会丢掉片长和窗口，需要重新 `timing --apply`。
+
+3. 写页面。只有图形时从骨架的 `index.html` 改起（另存为 `film.html`，时间从 `film-timing.js` 取）；要和视频片段同屏时用 `hybrid.html`（第 3 节）。用 `SC` 判断当前镜头，字和动作写在 `W('镜头', '词')`（单个词）或 `P('镜头', '短语')` 上，落在说到它的那一刻。写法见 [代码动画素材](../.agents/skills/notetofilm-compose/references/code-animation.md)。
+
+4. 渲染、合成、检查：
+
+   ```bash
+   ntf web-render demo --page animation/film/film.html --scene film --text-scan 0.25   # 先扫一遍出界、重叠和过小的字
+   ntf web-render demo --page animation/film/film.html --scene film --subframes 4
+   ntf plan demo && ntf run demo --kind compose
+   ntf inspect demo/renders/<版本>/video.mp4 --scan --timeline demo/renders/<版本>/timeline.json
+   ntf sheet demo/renders/<版本>/video.mp4 --output review/sheet --timeline demo/renders/<版本>/timeline.json
+   ```
+
+   渲染结果自动登记并采用到 `web.film`。合成返回的 `video_path`、`timeline_path` 相对项目目录（如 `renders/r_…/video.mp4`），在 `demo/` 外面执行 `inspect`、`sheet` 时加上 `demo/`；`sheet` 的输出目录须为空。之后只改了某几秒，用 `--range 开始-结束` 只重渲那一段，拼回已采用的整片。
 
 ## 3. 加入视频生成（会产生费用）
 
@@ -59,7 +79,7 @@ ntf install-info --require-audio --require-render --require-web
 
 Agent 不能连续看片，靠这几样代替：
 
-- `ntf inspect FILM --scan`：`freeze` 是完全不动，`low_motion` 是几乎不动（字和标签在变、人和镜头没动也算），`pace` 给中位镜长和剪点。对照 direct Skill 片型配方里的“节奏起点”。
+- `ntf inspect FILM --scan`：`freeze` 是完全不动，`low_motion` 是几乎不动的区间（字和标签在变、人和镜头没动也算），`pace` 给中位镜长、剪点和低运动占比（`low_motion_share`，含有意的停留）。对照 direct Skill 片型配方里的“节奏起点”。
 - `ntf sheet FILM --cuts --fps 8 --timeline TIMELINE`：逐帧看每个剪点和转场，找空白帧、混帧、接错的物件。
 - 声音：说话时配乐要比人声低 15 dB 以上，音效只给画面里发出声音的东西；量法见 compose Skill 的 `sound-mix.md`“检查”。听感要人用耳机确认。
 

@@ -32,14 +32,14 @@
 
 普通生图为JSON。参考图编辑支持以下两种形状，按实际已实现的方式发送：
 
-- multipart：文本字段`model`、`prompt`等，参考文件字段为`image[]`，按输入顺序发送。当前原生脚本与`openai-images`适配器采用此方式。
+- multipart：文本字段`model`、`prompt`等，参考文件字段为`image[]`，按输入顺序发送。`openai-images`适配器采用此方式。
 - JSON：`images`必须为对象数组，每项为`{"image_url":"data:image/png;base64,..."}`。不要发送`image:"..."`或`images:["..."]`。CPA本地源码会把multipart文件转换成该对象数组后转发。
 
 ```json
 {"model":"<图像模型ID>","prompt":"<画面描述>","images":[{"image_url":"data:image/png;base64,..."}]}
 ```
 
-这段是协议示例；不要把base64或完整凭据输出到日志。JSON方言仅用于解释协议，现有脚本不需要改成JSON编辑才可使用正确模型。
+这段只用来读懂网关的错误和日志；`ntf generate --request` 写的是下一节的项目请求，不发送这种JSON形状。不要把base64或完整凭据输出到日志。
 
 ## 项目请求与参考约束
 
@@ -53,4 +53,4 @@
 
 输出读取 `data[].b64_json` 或图片地址；保留原图，核对解码与实际尺寸。输入外观一致性仍需检查产物，预览先缩小并转JPEG再读取。
 
-mask 与流式中间图按实际适配实现处理。
+mask 已实现：PNG，与第一张参考图同尺寸，透明区域是要改的地方；请求里用 `mask` 引用已导入的文件，路由须声明 `supports_mask`。流式中间图未接入。

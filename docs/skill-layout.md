@@ -116,7 +116,7 @@ NoteToFilm 当前形态是 CLI（`ntf`）加 Skill；Web 工作台暂不维护�
 | `scripts/package.py` | CLI 与 Skill 源码包 | 显式组件清单 |
 | `tests/cli/` | CLI、媒体与分发安装回归 | `scripts/check_cli.py` 严格入口 |
 
-CLI 与 Web 的 `app/` 相互独立。Web 保留现有服务、数据库及验证入口，当前不合并两套状态管理。路由配置使用 `configs/` 样例；地址与凭据来自环境变量、仓库根目录 `.env` 或即时读取的 Codex 配置，详见[通道配置说明](company-protocols.md)。制作项目由用户指定目录管理。
+CLI 与 Web 的 `app/` 相互独立。Web 保留现有服务、数据库及验证入口，当前不合并两套状态管理。路由配置使用 `configs/` 样例；地址与凭据来自环境变量、启动时读入的 `.env`（当前目录，其次源码根目录）或即时读取的 Codex 配置，详见[通道配置说明](company-protocols.md)。制作项目由用户指定目录管理。
 
 新增 CLI 命令时修改 `runtime/` 及对应测试；调整制作方法时修改相关 Skill；公共入口说明只修改 `shared/` 再同步。分发与安装验证会移走解压源码，再从独立入口完成真实合成，检查这些边界。
 

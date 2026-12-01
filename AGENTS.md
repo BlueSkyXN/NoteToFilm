@@ -60,7 +60,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 - Skill 写给 Agent 发挥判断：给适用条件、取舍依据、做法、例子和常见问题。不添加 hook、强制门禁或收尾拦截；运行代码提供能力和查看提示，是否合格由 Agent 依据设计判断。
 - 制作项目 schema 保持 `1`。新的设计记录先放备稿或已有扩展字段；必须扩展运行格式时，先说明对旧项目的影响。
 - 通道能力分四层记录：供应商文档、网关接受的请求、本地适配器已实现的字段、当前路由的实测结果。只改配置或说明不算实现；未实测的组合写明未测。
-- 公开仓库只放通用方法和占位示例。真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略；变量名见 `configs/cpa-uniapi.example.json`，如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`）；生图连接即时读取 Codex 配置（`codex_provider`），不在 `.env` 里配置生图 provider；环境变量优先。账号、私有路径、业务案例名称和客户材料放在仓库外或 `local/`。
+- 公开仓库只放通用方法和占位示例。真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略；`ntf` 先读当前目录的 `.env` 再读它，安装器装出的入口只读当前目录，顺序见 `docs/company-protocols.md` 的“地址与凭据的来源”；变量名见 `configs/cpa-uniapi.example.json`，如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`）；生图连接即时读取 Codex 配置（`codex_provider`），不在 `.env` 里配置生图 provider；环境变量优先，路由配置里直接写的 `base_url` 除外。账号、私有路径、业务案例名称和客户材料放在仓库外或 `local/`。
 - 复用或改编第三方代码和文本时，在根目录 `THIRD_PARTY_NOTICES.md` 登记来源、协议、本仓库位置，并附原许可文本；各目录不另放许可证副本。只复用与 GPL-3.0-or-later 兼容的内容。
 - 优先使用标准库和现有依赖；新增依赖放可选 extra（如 `audio`、`render`、`web`、`build`），并说明用途。
 

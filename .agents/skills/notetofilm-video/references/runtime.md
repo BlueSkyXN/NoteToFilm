@@ -20,7 +20,11 @@
 
 `ntf config-init FILE` 生成七条未配置路由。通用样例在仓库 `configs/`；图像与视频使用独立连接时，分别引用地址和凭据。使用前读取通道说明并用 `ntf routes --config FILE` 核对；模板中的 evidence 区分服务实测与运行代码联通，模型 ID 不决定接口协议。
 
-连接地址与凭据不写入 Skill、路由配置或制作项目。`ntf` 按以下顺序取得：已设置的环境变量；NoteToFilm 根目录的 `.env`（被 git 忽略，命令启动时读取，不覆盖已有环境变量；`NTF_ENV_FILE` 可指定其他文件）；路由连接声明 `codex_provider` 时，在每次请求时读取 Codex 配置（`$CODEX_HOME/config.toml` 或 `~/.codex/config.toml`）中该 provider 的 `base_url` 与令牌，`selected` 表示 Codex 当前选用的 provider。用 `ntf routes --config FILE` 查看每条路由的 `connection_source` 与 `credential` 来源，不输出具体值。真实素材和具体业务案例保存在用户指定的制作项目。
+连接地址与凭据不写入 Skill、路由配置或制作项目。`.env` 文件每行 `NAME=value`，命令启动时读取，读入的值不覆盖已有的环境变量。读取顺序：设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读源码根目录的 `.env`（已被 git 忽略；只有从源码或仓库内构建的 `dist/ntf` 运行时才有，安装器装出的入口只读当前目录）。先读到的文件优先。
+
+地址依次取：路由配置里直接写的 `base_url`；`base_url_env` 指向的环境变量；路由连接声明 `codex_provider` 时，每次请求读取 Codex 配置（`$CODEX_HOME/config.toml` 或 `~/.codex/config.toml`）中该 provider 的 `base_url`，`selected` 表示 Codex 当前选用的 provider。密钥取认证所引用的环境变量；声明了 `codex_provider` 的连接也可以用 Codex 配置里的令牌。
+
+用 `ntf routes --config FILE` 查看每条路由的 `connection_source` 与 `credential` 来源，`env_files` 列出实际读取的 `.env`，不输出具体值。真实素材和具体业务案例保存在用户指定的制作项目。
 
 ## 安装与更新
 

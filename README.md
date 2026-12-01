@@ -84,13 +84,14 @@ ntf routes --config /path/to/routes.json
 
 初始文件包含七条待配置路由；需要按实际网关确认地址、认证、模型、协议和能力后使用。`configs/` 提供通用结构及协议样例。协议和能力由配置声明，支持 `openai-images`、`ark-video`、`newapi-video`、`gemini-veo`；各模型实际可用模式取决于所选服务。
 
-地址与凭据不写进路由配置和 Skill，按顺序取得：
+密钥不写进路由配置和 Skill。地址与密钥按下面的顺序取得：
 
-1. 已设置的环境变量（如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`），优先级最高。
-2. 仓库根目录的 `.env`（已被 git 忽略），格式为每行 `NAME=value`；命令启动时读取，不覆盖已有环境变量。
-3. 路由连接写 `"codex_provider": "selected"` 时，每次请求即时读取 Codex 配置中当前 provider 的 `base_url` 与令牌；也可写具体 provider 名称。`configs/cpa-uniapi.example.json` 的生图连接按此方式与 Codex 共用。
+1. 环境变量（如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`），优先级最高。没有设置时，命令启动时读取 `.env`（每行 `NAME=value`）：设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读仓库根目录的 `.env`（已被 git 忽略；只有从源码或仓库内构建的 `dist/ntf` 运行时才会读到）。
+2. 路由连接写 `"codex_provider": "selected"` 时，每次请求即时读取 Codex 配置中当前 provider 的 `base_url` 与令牌；也可写具体 provider 名称。`configs/cpa-uniapi.example.json` 的生图连接按此方式与 Codex 共用。
 
-`ntf routes --config FILE` 显示每条路由的地址来源和凭据来源。仍可用 `--connections-file /path/to/connections.private.json` 为单次调用绑定私有连接。业务材料和生成媒体放在源码之外。请求、模式及失败处理见 [通道配置说明](docs/company-protocols.md)。
+用安装器装出的 `ntf` 只读当前工作目录的 `.env`：把它放在运行命令的目录，或用 `NTF_ENV_FILE` 指定文件。路由配置里直接写了 `base_url` 时，地址以它为准，高于环境变量和 Codex 配置。
+
+`ntf routes --config FILE` 显示每条路由的地址来源、凭据来源和实际读取的 `env_files`。仍可用 `--connections-file /path/to/connections.private.json` 为单次调用绑定私有连接。业务材料和生成媒体放在源码之外。请求、模式及失败处理见 [通道配置说明](docs/company-protocols.md)。
 
 提交结果不明时先检查动作状态；已取得任务 ID 时继续原任务查询与下载。`--retry` 明确创建新尝试，`--force` 明确重做已完成动作，两者都可能产生新费用。
 

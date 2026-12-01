@@ -1,6 +1,6 @@
 # 现成写法
 
-全部是**只依赖 t 的纯函数写法**，可以直接搬进 `render(t)`。示例默认已经从骨架的 `motion.js` 引入了需要的函数，`ctx` 是 `setupCanvas` 返回的 2D 上下文，`U = Math.min(W, H) / 1080`。用骨架的 `kit.js` 时，`base()` 之后直接写设计像素（短边 720），把示例里的 `* U` 去掉，`W`、`H` 换成 `DW`、`DH`。这些是手法的骨架，配色、尺寸和节奏按设计备稿重新设计。
+全部是**只依赖 t 的纯函数写法**，可以直接搬进 `render(t)`。示例按骨架 `kit.js` 的设计坐标写：短边按 720（16:9 是 1280×720），每帧先 `base()`，之后直接写设计像素，数值不乘缩放系数；`DW`、`DH` 是当前画幅的设计宽高，`ctx`、`DW`、`DH` 从 `kit.js` 引入，其余函数默认已经从 `motion.js` 引入。示例里的 `Display` 指页面自己的展示字体：用 `kit.js` 的 `font(size, weight)`，或在 `index.html` 里用 `@font-face` 声明后写它的名字。这些是手法的骨架，配色、尺寸和节奏按设计备稿重新设计。
 
 示例里的 `b(n)` 是第 n 拍的秒数：`const b = beats(120)`（`motion.js`）。讲解片通常按 `timing.js` 里来自真实配音的 `BEATS` 时点安排，把 `b(n)` 换成对应时点即可。示例提到的音效（click、whoosh、tick、impact）可用 `ntf score` 按同一时点合成（见 [声音后期](sound-mix.md)），也可以导入已有的音效素材。
 
@@ -36,13 +36,13 @@ function maskedWord(word, x, baseY, size, tIn, { gap = 0.045, tOut = null, color
 
 ```js
 // 指示条从 a 移到 b：前沿快、后沿慢，移动中被拉长，落定时恢复
-const moves = [[0, 100], [2.0, 620], [3.0, 300]];             // [时间, 目标 x]
+const moves = [[0, 80], [2.0, 420], [3.0, 200]];              // [时间, 目标 x]
 const fast = { freq: 3.6, damp: 0.8 }, slow = { freq: 2.2, damp: 0.85 };
 const towardRight = (i) => i === 0 || moves[i][1] >= moves[i - 1][1];
 // 向右移时右边是前沿；向左移时左边是前沿
-const right = springTo(t, moves.map(([tt, x], i) => [tt, x + 80, towardRight(i) ? fast : slow]));
-const left  = springTo(t, moves.map(([tt, x], i) => [tt, x,      towardRight(i) ? slow : fast]));
-ctx.fillRect(left, y, right - left, 6 * U);
+const right = springTo(t, moves.map(([tt, x], i) => [tt, x + 56, towardRight(i) ? fast : slow]));
+const left  = springTo(t, moves.map(([tt, x], i) => [tt, x,       towardRight(i) ? slow : fast]));
+ctx.fillRect(left, y, right - left, 4);
 ```
 
 ## 3. 形状变形链（一个元素变成一串界面状态）
@@ -50,10 +50,10 @@ ctx.fillRect(left, y, right - left, 6 * U);
 ```js
 // 每个状态：[x, y, w, h, radius]，颜色单独插值
 const S = [
-  [W/2 - 160, H/2 - 40, 320, 80, 40],     // 按钮
-  [W/2 - 40,  H/2 - 40, 80,  80, 40],     // 加载圈
-  [W/2 - 300, H/2 - 60, 600, 120, 60],    // 灵动岛
-  [W/2 - 360, H/2 - 220, 720, 440, 36],   // 卡片
+  [DW/2 - 108, DH/2 - 28, 216, 56, 28],   // 按钮
+  [DW/2 - 28,  DH/2 - 28, 56,  56, 28],   // 加载圈
+  [DW/2 - 200, DH/2 - 40, 400, 80, 40],   // 灵动岛
+  [DW/2 - 240, DH/2 - 148, 480, 296, 24], // 卡片
 ];
 const T = [0, b(2), b(4), b(6)];
 const box = springTo(t, S.map((s, i) => [T[i], s]), { freq: 2.4, damp: 0.78 });
@@ -68,7 +68,7 @@ ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(...box.slice(0, 4), box[4]);
 
 ```js
 // 光标路径：关键帧 + 每段的缓动；按下状态由区间决定
-const cur = tween(t, [[0, [W*0.7, H*0.8]], [b(1.5), [W/2, H/2], glide], [b(3.5), [W/2 + 240, H/2], ease.inOutCubic]]);
+const cur = tween(t, [[0, [DW*0.7, DH*0.8]], [b(1.5), [DW/2, DH/2], glide], [b(3.5), [DW/2 + 160, DH/2], ease.inOutCubic]]);
 const down = (t > b(1.8) && t < b(2.0)) || (t > b(2.5) && t < b(3.6));     // 点击 + 拖拽
 const press = down ? 0.88 : 1;                                             // 按下时光标缩小
 // 拖拽：拖动期间数值由光标位置算出来，松手后用弹簧回到吸附值
@@ -85,10 +85,10 @@ function zoomThrough(p, target, drawA, drawB, Z = 60) {
   const e = ease.inOutExpo(p);
   if (e < 0.5) {                                   // 前半段：A 绕 target 指数放大
     const z = Math.pow(Z, e * 2);
-    ctx.save(); camera(ctx, W, H, { x: target[0], y: target[1], zoom: z }); drawA(); ctx.restore();
+    ctx.save(); camera(ctx, DW, DH, { x: target[0], y: target[1], zoom: z }); drawA(); ctx.restore();
   } else {                                         // 后半段：B 从很小放大到 1，B 的中心就是那个点
     const z = Math.pow(Z, (e - 0.5) * 2) / Z;
-    ctx.save(); camera(ctx, W, H, { x: W / 2, y: H / 2, zoom: z }); drawB(); ctx.restore();
+    ctx.save(); camera(ctx, DW, DH, { x: DW / 2, y: DH / 2, zoom: z }); drawB(); ctx.restore();
   }
 }
 ```
@@ -102,8 +102,8 @@ drawA();
 ctx.save();
 ctx.beginPath();
 // 斜切擦除：一条平行四边形从左扫到右
-const x = lerp(-W * 0.4, W * 1.2, p), slant = H * 0.35;
-ctx.moveTo(-W, 0); ctx.lineTo(x + slant, 0); ctx.lineTo(x, H); ctx.lineTo(-W, H); ctx.closePath();
+const x = lerp(-DW * 0.4, DW * 1.2, p), slant = DH * 0.35;
+ctx.moveTo(-DW, 0); ctx.lineTo(x + slant, 0); ctx.lineTo(x, DH); ctx.lineTo(-DW, DH); ctx.closePath();
 ctx.clip(); drawB(); ctx.restore();
 ```
 把路径换成一个巨大的字（`ctx.font` + `ctx.fillText` 配合 `globalCompositeOperation = 'destination-in'`），就是「文字即窗口」。`destination-in` 会作用到画布上已有的全部内容，文字窗口要先在离屏画布上画好 B 再用字裁，最后整张贴回主画布。
@@ -119,18 +119,18 @@ function sampleText(text, font, w, h, step) {
   for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) if (d[(y * w + x) * 4 + 3] > 128) pts.push([x, y]);
   return pts;
 }
-const TARGETS = sampleText('MOTION', `900 ${300 * U}px Display`, W, H, Math.round(6 * U));   // 字体加载完以后再调用
+const TARGETS = sampleText('MOTION', `900 200px Display`, DW, DH, 4);   // 字体加载完以后再调用
 
 // render(t) 里：每个粒子 i 的位置只由 i 和 t 决定
 TARGETS.forEach(([tx, ty], i) => {
-  const r = rng(i + 1), sx = r() * W, sy = r() * H, delay = r() * 0.6;   // 起点和延迟由序号决定
+  const r = rng(i + 1), sx = r() * DW, sy = r() * DH, delay = r() * 0.6;   // 起点和延迟由序号决定
   const k = spring(t - tForm - delay, { freq: 1.8, damp: 0.8 });        // 聚合
   const boom = ease.outExpo(seg(t, tBurst, tBurst + 0.8));              // 炸开
-  const ang = r() * TAU, dist = (200 + r() * 600) * U;
-  const drift = (noise1(t * 0.7 + i * 0.13) - 0.5) * 30 * U * (1 - k);  // 聚合前的漂浮
+  const ang = r() * TAU, dist = 130 + r() * 400;
+  const drift = (noise1(t * 0.7 + i * 0.13) - 0.5) * 20 * (1 - k);     // 聚合前的漂浮
   const x = lerp(sx, tx, k) + drift + Math.cos(ang) * dist * boom;
   const y = lerp(sy, ty, k) + drift + Math.sin(ang) * dist * boom;
-  ctx.fillRect(x, y, 3 * U, 3 * U);
+  ctx.fillRect(x, y, 2, 2);
 });
 ```
 几千个粒子 Canvas 能撑住；上万个时改用 WebGL 的点精灵，或者 Three.js 的 `InstancedMesh`（同样把公式写在顶点着色器里，uniform 传 t）。
@@ -148,13 +148,13 @@ TIMES.forEach((tw, w) => { const k = spring(t - tw - hash(i, w) * 0.4, { freq: 1
 
 ```js
 // 粒子 i 在 born = i / rate 出生，寿命 life；位置是解析式，不需要上一帧
-function emitter(t, { rate = 120, life = 1.2, origin, speed = 600, gravity = 900, seed = 3, tStart = 0, tEnd = Infinity }) {
+function emitter(t, { rate = 120, life = 1.2, origin, speed = 400, gravity = 600, seed = 3, tStart = 0, tEnd = Infinity }) {
   const first = Math.max(0, Math.floor((t - life - tStart) * rate)), last = Math.floor((Math.min(t, tEnd) - tStart) * rate);
   for (let i = first; i <= last; i++) {
     const born = tStart + i / rate, age = t - born; if (age < 0 || age > life) continue;
     const a = -Math.PI / 2 + (hash(i, seed) - 0.5) * 1.2, v = speed * (0.5 + hash(i, seed + 1));
     const x = origin[0] + Math.cos(a) * v * age, y = origin[1] + Math.sin(a) * v * age + 0.5 * gravity * age * age;
-    ctx.globalAlpha = 1 - age / life; ctx.fillRect(x, y, 4 * U, 4 * U);
+    ctx.globalAlpha = 1 - age / life; ctx.fillRect(x, y, 3, 3);
   }
   ctx.globalAlpha = 1;
 }
@@ -166,7 +166,7 @@ function emitter(t, { rate = 120, life = 1.2, origin, speed = 600, gravity = 900
 const v = Math.round(lerp(0, 12800, ease.outExpo(seg(t, t0, t0 + 2.0))));
 const land = pulse(t, t0 + 2.0, 0.15);                         // 落定时砸一下
 ctx.save(); ctx.translate(cx, cy); ctx.scale(1 + land * 0.08, 1 + land * 0.08);
-ctx.font = `800 ${220 * U}px Display`; ctx.textAlign = 'center';
+ctx.font = `800 150px Display`; ctx.textAlign = 'center';
 ctx.fillText(v.toLocaleString('en-US'), 0, 0); ctx.restore();
 // 声音：滚动期间按数值变化放 tick（越来越稀），落定放 impact
 ```
@@ -240,6 +240,8 @@ function post(t, hit = 0) {                                          // 在 rend
 ```
 像素风：`src` 用低分辨率的逻辑画布，纹理过滤改成 `gl.NEAREST`。半调：在片元着色器里按亮度画网格圆点。颗粒不要在着色器里逐帧加；确需动态颗粒时用 `ntf web-render --grain`，先看 [motion-craft.md](motion-craft.md) 第 9 节的体积代价。
 
+这个页面没有骨架的 `#c` 画布，不引入 `kit.js`：`W`、`H` 取自 `renderInfo()`，`src` 上按舞台像素画，前面各节的设计像素数值在这里要乘 `Math.min(W, H) / 720`。
+
 ## 13. 拖影（不开运动模糊时的快速运动）
 
 ```js
@@ -273,7 +275,7 @@ const HIT = b(16), TD = 0.5;                       // 第 16 拍要换镜；这�
 const T0 = revealOn(HIT, TD, 0.3);                 // = HIT − 0.15 s
 const p = seg(t, T0, T0 + TD);                     // 转场进度 0→1
 const punch = 1 + 0.03 * pulse(t, [HIT], 0.2);     // 拍点那一帧放大 3%，约 0.3 秒回到 1
-ctx.save(); camera(ctx, W, H, { zoom: punch });    // 冲击作用在两层上，不只是新层
+ctx.save(); camera(ctx, DW, DH, { zoom: punch });    // 冲击作用在两层上，不只是新层
 drawOld(t); drawIris(p, () => drawNew(t));
 ctx.restore();
 ```
@@ -286,12 +288,12 @@ ctx.restore();
 ```js
 import { camera3d, drawBoxes, glide, seg, spring, lerp, mix, TAU, beats } from './motion.js';
 const BAR = beats(120)(4);                                          // 一小节
-const S = 96 * U, F = 1400 * U;                                     // 网格间距；焦距固定，推近靠缩短 dist
+const S = 64, F = 930;                                               // 网格间距；焦距固定，推近靠缩短 dist
 const INK = { top: '#F8F7F3', px: '#8E8B85', nx: '#D2CFC8', pz: '#111', nz: '#3A3936' };   // 每个朝向一个颜色 = 光照
 const tilt = glide(seg(t, t0, t0 + 1.6));
-const cam = camera3d({ W, H, focal: F, dist: F * lerp(1, 0.92, tilt),
+const cam = camera3d({ W: DW, H: DH, focal: F, dist: F * lerp(1, 0.92, tilt),
   pitch: lerp(Math.PI / 2, 35 * Math.PI / 180, tilt),               // π/2 = 正俯视：和 2D 版式完全重合
-  yaw: lerp(0, 0.5, tilt), cx: W / 2 + W * 0.16 * tilt, cy: H / 2 + H * 0.2 * tilt });   // 主体让出位置给大字
+  yaw: lerp(0, 0.5, tilt), cx: DW / 2 + DW * 0.16 * tilt, cy: DH / 2 + DH * 0.2 * tilt });   // 主体让出位置给大字
 const boxes = [];
 for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) {
   const d = Math.hypot(i, j); if (d > 6.5) continue;                // 圆形岛：轮廓干净，留出天空放字

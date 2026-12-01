@@ -6,7 +6,7 @@
 
 1. 选一份起点：`configs/cpa-uniapi.example.json` 是已确认的样例（生图走 CPA，视频走 UniAPI）；接入其他网关时用 `ntf config-init routes.json` 生成七条待配置路由。
 2. 按网关的接口约定填写每条路由的 `adapter`、`model`、认证方式和能力。认证只写环境变量名；没有确认的能力保持 `unknown`，请求会在发出前被拒绝。
-3. 提供地址和密钥。在仓库根目录的 `.env`（已被 git 忽略）按行写 `NAME=value`，变量名以路由配置为准，样例中视频为 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`。生图连接写了 `"codex_provider": "selected"` 时直接读取 Codex 当前 provider，不需要写进 `.env`。
+3. 提供地址和密钥。在 `.env` 按行写 `NAME=value`，变量名以路由配置为准，样例中视频为 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`。`ntf` 先读运行命令的当前目录下的 `.env`，再读源码根目录的 `.env`（已被 git 忽略）；用安装器装出的 `ntf` 时只读当前目录，或用 `NTF_ENV_FILE` 指定文件。生图连接写了 `"codex_provider": "selected"` 时直接读取 Codex 当前 provider，不需要写进 `.env`。
 4. 核对来源：`ntf routes --config FILE`，每条要用的路由 `connection_source` 与 `credential` 都不应为 `missing`。这一步不发请求。
 5. 小额实测：用最小参数（如视频 480p、4 秒）执行一次 `ntf generate PROJECT --request FILE --config FILE`，会产生费用。结果记入该路由的 `capabilities.evidence`，未测的参数组合注明未测。
 
@@ -51,7 +51,17 @@ Bearer 的默认前缀为 `Bearer `，可显式配置 `prefix`；header 默认�
 
 ### 地址与凭据的来源
 
-按顺序取得：已设置的环境变量；NoteToFilm 根目录 `.env`（启动时读取，不覆盖已有环境变量，`NTF_ENV_FILE` 可指定文件）；连接声明 `codex_provider`（`selected` 或具体名称）时，每次请求读取 Codex 配置中该 provider 的 `base_url`，令牌取 `experimental_bearer_token` 或 `env_key` 指向的环境变量。Codex 的地址会随路由快照保存以便续查，令牌不保存。`ntf routes` 的 `connection_source` 为 `environment`、`configured`、`codex:<名称>` 或 `missing`，`credential` 为 `environment`、`codex`、`not_required` 或 `missing`。
+地址依次取，先得到的生效：
+
+1. 连接配置里直接写的 `base_url`（`connection_source` 为 `configured`）；
+2. `base_url_env` 指向的环境变量，包括从 `.env` 读入的（`environment`）；
+3. 连接声明 `codex_provider`（`selected` 或具体名称）时，每次请求读取 Codex 配置中该 provider 的 `base_url`。Codex 的地址会随路由快照保存以便续查。
+
+密钥取认证（`auth.env`、`header_envs`）引用的环境变量；连接声明 `codex_provider` 时，令牌取 Codex 配置里的 `experimental_bearer_token` 或 `env_key` 指向的环境变量，令牌不保存。
+
+环境变量没有设置时，命令启动时读取 `.env`（每行 `NAME=value`，不覆盖已有的环境变量）。设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读源码根目录的 `.env`。后者只有从源码或仓库内构建的 `dist/ntf` 运行时才有，安装器装出的入口只读当前目录。先读到的文件优先：当前目录有 `.env` 时，其中的同名变量盖过源码根目录的。
+
+`ntf routes` 的 `connection_source` 为 `configured`、`environment`、`codex:<名称>`，取不到地址时为 `missing`，路由无法解析时为 `unavailable`（附 `error_code`）；`credential` 为 `environment`、`codex`、`not_required` 或 `missing`；`env_files` 列出实际读取的 `.env`。
 
 ### 临时换用另一份私有连接
 

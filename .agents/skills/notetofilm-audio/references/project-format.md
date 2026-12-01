@@ -16,7 +16,12 @@
 
 主分镜使用 `scenes[].id` 作为固定镜头 ID，数组位置表示顺序。正式旁白只维护 `narration`；阅读版不是第二份正文。分镜驱动的工作流改稿后再次 `ntf plan`；独立候选加显式合成清单的路线同步更新主分镜、配音和清单，并保留已有动作 ID 与采用关系。
 
-基本镜头字段：`id`、`narration`、`screen_text`、`visual_prompt`、`visual_type`（`still` 或 `video`）。视频镜头按需增加 `video_prompt`、`video_mode`、`route`、`references`、`start_frame`、`end_frame`、`duration_seconds`。声音策略为 `edge_tts`、`native`、`mix` 或 `silent`。时间单位为秒。
+镜头字段分四组，时间单位为秒。
+
+- 每镜都可用：`id`、`narration`、`speech_text`（朗读稿）、`screen_text`；声音策略 `audio_policy`：`edge_tts`（默认，按 `narration` 配音）、`native`（不配音，只用视频原声）、`mix`（配音加原声）、`silent`（无声），配音参数 `voice`、`rate`、`volume`、`pitch` 不写时用项目默认值；`duration_seconds` 是这一镜的合成窗口，也就是它在成片里占的长度，对所有镜头生效，短于旁白会被拒绝（`narration_would_be_truncated`）；不写时有旁白的镜头按旁白结束时刻定，没有旁白的视频镜头按视频长度，没有旁白的静图镜头必须写（否则报 `duration_required`）；已有配音用 `audio` 引用。
+- 需要生成图片时（`visual_type` 缺省为 `still`，整镜用这张图）：`visual_prompt`、`references`（参考图列表）、`image_route`、`image_output`。
+- 生成视频时：`visual_type` 写 `video`，`video_prompt`（不写时沿用 `visual_prompt`）；`video_mode`：`image_to_video`（默认，先按 `visual_prompt` 出首帧，已有首帧时写 `start_frame`）、`text_to_video`、`reference_to_video`、`first_last_to_video`（`start_frame` 和 `end_frame` 都要写，不自动出首帧）；`video_parameters` 是发给通道的生成参数，请求的片长写 `video_parameters.duration_seconds`；`reference_to_video` 的参考图写 `video_references`（不写时用 `references`）；`route`、`hold`。
+- 已有画面直接用：`visuals`（素材引用列表，写法见下文）。写了 `visuals` 的镜头不生成图片和视频，`ntf plan` 只给它排合成。
 
 `source_id` 表示原始资料；`asset_id` 表示可制作媒体。原图采用时先 `ntf import`，使用返回的素材 ID；不要把来源 ID 填成图像素材 ID。文件先导入项目再引用，不把外部绝对路径和临时下载地址写进正式分镜。
 

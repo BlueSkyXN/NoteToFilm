@@ -2,6 +2,23 @@
 
 CLI 与 Web 分别编号，版本号遵循语义化版本。
 
+## 未发布
+
+### 变更
+
+- `run`：分镜已有镜头、还没有执行 `ntf plan` 时返回 `plan_missing`，提示先生成计划。以前返回空结果、退出码 0，`plan_current` 还是 true，看起来像已经完成。
+
+### 文档
+
+按一次全量文档审查改正与代码不符、互相矛盾和照做会出错的地方；没有命令行为变化。
+
+- 入门教程第 2 节重写并实测跑通：`storyboard` 之后先 `ntf plan` 再配音；先复制代码动画骨架再导出 `film-timing.js`，免得骨架自带的示例时间表盖掉真实时间表；分镜每镜用 `visuals` 指向 `web.film` 并按镜头窗口填 `trim_start`，不再和合成清单的写法混在一起；附最小分镜示例，并写明渲染结果路径相对项目目录。
+- `.env` 的读取顺序改成与代码一致：`NTF_ENV_FILE` 指定的文件，否则当前目录、其次源码根目录，先读到的优先；安装器装出的入口只读当前目录。路由配置里直接写的 `base_url` 优先于环境变量和 Codex 配置。公共说明（同步到七个 Skill）、README、AGENTS.md、通道配置说明、架构、技能布局、开发说明和常见错误一并改正。
+- 项目格式补上 Agent 写分镜要用的字段：`audio_policy`、`video_mode` 的四个取值（`first_last_to_video` 首尾帧都要写）、`video_parameters.duration_seconds`、`video_references`、`image_route`，并说明镜头级 `duration_seconds` 是合成窗口、不是生成片长，不写时怎样定长。命令说明写明错误 JSON 输出到 stderr、退出码 2。
+- 代码动画的字号和尺寸统一到骨架的设计坐标（短边 720）：文字检查的下限是画高的 2.5%（16:9 为 18，9:16 为 32），正文字号取 4% 以上；`code-recipes.md` 的示例全部换算成设计像素，去掉会让尺寸放大 1.5 倍的“去掉 `* U`”说法；风格库里的像素值同步换算，等距信息图统一为 y 朝上，与 `camera3d` 一致。
+- 清掉改编遗留：瑞士网格的 `HOLDS` 改为 `ntf inspect --scan --hold`；蓝图和图像小说里指向不存在风格的写法改为描述；开子帧时按 `frame.time` 选镜头（骨架 `clips.js` 的 `shotAt`），不再手算 `Math.round`；CPA 图像说明删掉不存在的“原生脚本”，写明 mask 已实现、流式中间图未接入。
+- direct 的节奏起点改为读 `pace.median_shot_seconds` 和 `pace.low_motion_share`，并注明 `--hold` 只给区间标 `intended`、不改变占比。
+
 ## CLI 0.6.1 · 2026-12-01
 
 ### 变更

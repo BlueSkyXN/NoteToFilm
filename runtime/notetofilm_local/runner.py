@@ -272,6 +272,9 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
     if max_new_actions is not None and max_new_actions < 1:
         raise NTFError("run_scope", "max-new-actions must be positive.")
     actions = {a["id"]: a for a in project.plan["actions"]}
+    if not actions and project.storyboard.get("scenes"):
+        # storyboard only saves the scenes; without a plan there is nothing to run, which would read as success
+        raise NTFError("plan_missing", "分镜已保存，还没有生成计划；先运行 ntf plan PROJECT，再执行 run。")
     if action_id and action_id not in actions:
         raise NTFError("unknown_action", f"Unknown action: {action_id}")
     requested_scenes = set(scene_ids or [])
