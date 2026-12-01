@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.6.1**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.6.2**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 从仓库运行
 
@@ -71,7 +71,7 @@ python3 scripts/install.py \
 
 安装器为 CLI 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 开头记录实际命令与同套件技能的位置。使用输出的 `ntf_command` 运行；安装后源码可移走。客户端按自身要求重新加载技能。
 
-省略这几个选项时，基础安装不下载依赖，仍可处理现有媒体；联网配音、图层动效及 Pillow 文字处理、代码动画渲染分别需要 `--with-audio`、`--with-render`、`--with-web`。`--with-web` 只装 Playwright，浏览器用本机 Chrome；没有 Chrome 时用安装目录里的 Python 执行 `-m playwright install chromium`。装好后用 `ntf install-info --require-audio --require-render --require-web` 检查。只安装命令时改用 `--runtime-only`，省略 `--skills-dir`。
+省略这几个选项时，基础安装不下载依赖，仍可处理现有媒体；联网配音、图层动效及 Pillow 文字处理、代码动画渲染分别需要 `--with-audio`、`--with-render`、`--with-web`；代码动画的子帧模糊（`--subframes`）和局部重渲（`--range`）还要 `--with-render`。`--with-web` 只装 Playwright，浏览器用本机 Chrome；没有 Chrome 时用安装目录里的 Python 执行 `-m playwright install chromium`。装好后用 `ntf install-info --require-audio --require-render --require-web` 检查。只安装命令时改用 `--runtime-only`，省略 `--skills-dir`。
 
 相同路径更新整套工具与技能时增加 `--upgrade`，只替换属于本安装器的目录。已有 runtime-only 安装可使用 `--runtime-only --upgrade --code-only` 只更新代码，复用解释器和依赖；启动检查失败时恢复旧包。
 

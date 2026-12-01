@@ -96,9 +96,10 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 ## 发版
 
 1. 定版本号。按语义化版本：0.x 阶段新增功能升次版本号，只有修复时升修订号。
-2. 同步修改三处版本号：`pyproject.toml`、`runtime/notetofilm_local/__init__.py`、`plugin.json`。测试会核对三者一致。
+2. 同步修改版本号：`pyproject.toml`、`runtime/notetofilm_local/__init__.py`、`plugin.json`（测试会核对三者一致），以及 README 开头的“CLI 版本为”。
 3. 在 `CHANGELOG.md` 把"未发布"改成发布日期。
 4. 运行严格回归。
 5. 发布附件按 CLI 标签存放在 `dist/cli-v<版本>/`。用 `.venv/bin/python scripts/package.py --output "dist/cli-v<版本>/notetofilm-local-<版本>.zip"` 生成源码 ZIP。将扩展名换成 `.tar.gz` 可生成另一种源码包。将本版的 wheel 和 `SHA256SUMS` 放在同一目录。
 6. 开 PR，等 `cli-regression` 通过后合并。
 7. 打标签。仓库已有的 `v0.2.0`、`v0.3.0` 是 Web 版本，CLI 版本使用 `cli-v<版本>`（如 `cli-v0.3.0`），避免重名。
+8. 在合并提交上重新生成附件，与第 5 步的逐字节比对；一致后建 GitHub Release（标题 `NoteToFilm CLI <版本>`），上传两个源码包、wheel 和 `SHA256SUMS`，先存为草稿核对标签、说明和附件摘要，再公开为 Latest。公开后下载附件，执行 `shasum -a 256 -c SHA256SUMS`。
