@@ -23,19 +23,11 @@ python3 -m venv .venv
 .venv/bin/python scripts/ntf.py install-info --require-audio --require-render
 ```
 
-`audio` 提供 Edge TTS；`render` 提供 Pillow，用于图层动效和文字渲染。JSON／TOML 配置使用标准库；读取 YAML 时增加 `yaml` 可选依赖。基础命令不要求安装 Web 的 FastAPI、Uvicorn 或 Hugging Face 客户端。
+`audio` 提供 Edge TTS；`render` 提供 Pillow，用于图层动效和文字渲染；`web` 提供 Playwright，用于 `ntf web-render` 逐帧渲染代码动画，浏览器用本机 Chrome，或用同一个 Python 执行 `-m playwright install chromium`。JSON／TOML 配置使用标准库；读取 YAML 时增加 `yaml` 可选依赖。基础命令不要求安装 Web 的 FastAPI、Uvicorn 或 Hugging Face 客户端。
 
-离开仓库执行时传入 `scripts/ntf.py` 的绝对路径。后文 `ntf` 表示这一源码入口、安装器返回的命令或下面构建的 `dist/ntf`。
+离开仓库执行时传入 `scripts/ntf.py` 的绝对路径。后文 `ntf` 表示这一源码入口或安装器返回的命令。
 
-### 构建可执行程序
-
-```bash
-python3 -m pip install -e '.[audio,render,build]'
-python3 scripts/build_binary.py
-dist/ntf --version
-```
-
-`dist/ntf` 指向 `dist/ntf-runtime/ntf`，运行时不需要 Python。构建环境中已安装的 edge-tts、Pillow、PyYAML 一并打包，FFmpeg 仍使用本机安装。移动程序时，将 `ntf` 链接和整个 `ntf-runtime/` 放在同一目录。首次启动时系统会检查其中的库文件，需要几秒，之后启动很快。网页动画渲染不随程序打包，使用源码入口或安装器环境并装上 `web` 可选依赖。
+`scripts/build_binary.py` 可以在本机打一个不需要 Python 的 `dist/ntf`，它不含网页动画渲染，也不随发版提供；源码更新后不会自动跟上。日常使用源码入口或安装器。
 
 ## 先合成一条离线样片
 
@@ -74,12 +66,12 @@ python3 scripts/ntf.py inspect /path/to/new-demo/output/video.mp4 --decode --exp
 python3 scripts/install.py \
   --skills-dir /path/to/client/skills \
   --runtime-dir /path/to/notetofilm-runtime \
-  --with-audio --with-render
+  --with-audio --with-render --with-web
 ```
 
 安装器为 CLI 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 开头记录实际命令与同套件技能的位置。使用输出的 `ntf_command` 运行；安装后源码可移走。客户端按自身要求重新加载技能。
 
-省略 `--with-audio --with-render` 时，基础安装不下载依赖，仍可处理现有媒体；联网配音、图层动效及 Pillow 文字处理需相应依赖。只安装命令时改用 `--runtime-only`，省略 `--skills-dir`。
+省略这几个选项时，基础安装不下载依赖，仍可处理现有媒体；联网配音、图层动效及 Pillow 文字处理、代码动画渲染分别需要 `--with-audio`、`--with-render`、`--with-web`。`--with-web` 只装 Playwright，浏览器用本机 Chrome；没有 Chrome 时用安装目录里的 Python 执行 `-m playwright install chromium`。装好后用 `ntf install-info --require-audio --require-render --require-web` 检查。只安装命令时改用 `--runtime-only`，省略 `--skills-dir`。
 
 相同路径更新整套工具与技能时增加 `--upgrade`，只替换属于本安装器的目录。已有 runtime-only 安装可使用 `--runtime-only --upgrade --code-only` 只更新代码，复用解释器和依赖；启动检查失败时恢复旧包。
 

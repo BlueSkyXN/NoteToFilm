@@ -159,7 +159,8 @@ def update_runtime_code(runtime_dir: Path) -> dict:
             (staging/'new-package').rename(installed);installed_new.append(installed)
             (staging/'new-metadata').rename(new_metadata);installed_new.append(new_metadata)
             run_checked([str(python),'-I','-m','notetofilm_local','--help'],'Starting updated CLI')
-            for module,enabled in (('edge_tts',record.get('with_audio')),('PIL',record.get('with_render'))):
+            for module,enabled in (('edge_tts',record.get('with_audio')),('PIL',record.get('with_render')),
+                                   ('playwright',record.get('with_web'))):
                 if enabled: run_checked([str(python),'-I','-c',f'import {module}'],f'Checking preserved {module}')
             updated={**record,'version':version,'last_update':'code_only'}
             json_write(marker,updated)
@@ -176,10 +177,22 @@ def update_runtime_code(runtime_dir: Path) -> dict:
             'backup':str(backup),'client_registration':'none'}
 
 
+def selected_dependencies(extras: dict, *, with_audio: bool, with_render: bool, with_web: bool) -> list[str]:
+    """Requirements for the optional features the user asked to install."""
+    dependencies = []
+    for name, enabled in (('audio', with_audio), ('render', with_render), ('web', with_web)):
+        if enabled:
+            if not extras.get(name):
+                raise InstallError(f'Missing optional dependency declaration: {name}')
+            dependencies.extend(extras[name])
+    return dependencies
+
+
 def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_audio: bool,
-            with_render: bool = False, runtime_only: bool = False, code_only: bool = False) -> dict:
+            with_render: bool = False, with_web: bool = False, runtime_only: bool = False,
+            code_only: bool = False) -> dict:
     if code_only:
-        if not upgrade or not runtime_only or skills_dir is not None or with_audio or with_render:
+        if not upgrade or not runtime_only or skills_dir is not None or with_audio or with_render or with_web:
             raise InstallError('Use --code-only with --runtime-only --upgrade, without skills-dir or dependency installation flags.')
         return update_runtime_code(runtime_dir)
     if sys.version_info < (3, 11):
@@ -201,12 +214,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         raise InstallError("Unexpected source plugin name")
     version = manifest["version"]
     extras = tomllib.loads((SOURCE_ROOT / 'pyproject.toml').read_text())['project'].get('optional-dependencies', {})
-    dependencies = []
-    for name, enabled in (('audio', with_audio), ('render', with_render)):
-        if enabled:
-            if not extras.get(name):
-                raise InstallError(f'Missing optional dependency declaration: {name}')
-            dependencies.extend(extras[name])
+    dependencies = selected_dependencies(extras, with_audio=with_audio, with_render=with_render, with_web=with_web)
     package_source = SOURCE_ROOT / "runtime/notetofilm_local"
     for required in ("__init__.py", "__main__.py", "cli.py"):
         if not (package_source / required).is_file():
@@ -259,7 +267,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
             command.chmod(0o755)
         if dependencies:
             run_checked([str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", *dependencies], "Installing selected runtime dependencies")
-        for module, enabled in (('edge_tts', with_audio), ('PIL', with_render)):
+        for module, enabled in (('edge_tts', with_audio), ('PIL', with_render), ('playwright', with_web)):
             if enabled:
                 run_checked([str(python), '-I', '-c', f'import {module}'], f'Checking {module} in the installed runtime')
 
@@ -272,7 +280,8 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
             write_runtime_reference(target, command, python, locations, version)
             json_write(target / SKILL_MARKER, record)
         json_write(runtime_dir / RUNTIME_MARKER, {**record, "skills_dir": str(skills_dir) if skills_dir else None,
-                   "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "runtime_only": runtime_only})
+                   "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
+                   "runtime_only": runtime_only})
         # This checks the installed code, not the source checkout.
         run_checked([str(python), "-I", "-m", "notetofilm_local", "--help"], "Starting the installed runtime")
     except Exception:
@@ -286,7 +295,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
     for _target, backup in backups:
         shutil.rmtree(backup)
     return {"status": "installed", **record, "skills_dir": str(skills_dir) if skills_dir else None,
-            "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render,
+            "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
             "client_registration": "none" if runtime_only else "skills_directory_only"}
 
 
@@ -296,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runtime-dir", required=True, help="Separate directory for this plugin's isolated Python environment")
     parser.add_argument("--with-audio", action="store_true", help="Install Edge TTS in the isolated environment (requires package-source access)")
     parser.add_argument("--with-render", action="store_true", help="Install Pillow for captions and timed text")
+    parser.add_argument("--with-web", action="store_true",
+                        help="Install Playwright for ntf web-render; it uses a local Chrome, or Chromium installed with "
+                             "the runtime's Python (-m playwright install chromium)")
     parser.add_argument("--runtime-only", action="store_true", help="Install only the ntf CLI; do not register or copy skills")
     parser.add_argument("--upgrade", action="store_true", help="Replace only directories already owned by this plugin")
     parser.add_argument('--code-only',action='store_true',help='升级已安装的独立 CLI 代码，复用解释器与依赖并保存旧代码备份')
@@ -303,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = install(absolute_path(args.skills_dir) if args.skills_dir else None, absolute_path(args.runtime_dir),
                          upgrade=args.upgrade, with_audio=args.with_audio, with_render=args.with_render,
-                         runtime_only=args.runtime_only, code_only=args.code_only)
+                         with_web=args.with_web, runtime_only=args.runtime_only, code_only=args.code_only)
     except (InstallError, OSError, ValueError) as exc:
         print(json.dumps({"status": "error", "code": "installation_failed", "message": str(exc)}, ensure_ascii=False))
         return 1

@@ -14,6 +14,7 @@ import posixpath
 import zipfile
 
 import tempfile
+import tomllib
 import unittest
 import yaml
 
@@ -228,6 +229,22 @@ class SkillsInstallationTests(unittest.TestCase):
         assert not broken, broken
 
     @unittest.skipIf(os.name == 'nt', 'POSIX runtime update proof')
+    def test_web_option_selects_the_declared_playwright_extra(self):
+        installer = load_script("install")
+        extras = {"audio": ["edge-tts"], "render": ["Pillow"], "web": ["playwright>=1.40,<2"]}
+        self.assertEqual(installer.selected_dependencies(extras, with_audio=False, with_render=True, with_web=True),
+                         ["Pillow", "playwright>=1.40,<2"])
+        self.assertEqual(installer.selected_dependencies(extras, with_audio=False, with_render=False, with_web=False), [])
+        with self.assertRaises(installer.InstallError):
+            installer.selected_dependencies({"audio": ["edge-tts"]}, with_audio=False, with_render=False, with_web=True)
+        declared = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+        self.assertTrue(any(item.startswith("playwright") for item in declared["web"]))
+        refused = subprocess.run([sys.executable, str(ROOT / "scripts/install.py"), "--runtime-only", "--upgrade", "--code-only",
+                                  "--with-web", "--runtime-dir", str(self.tmp_path / "runtime")], capture_output=True, text=True)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("--code-only", json.loads(refused.stdout)["message"])
+        self.assertFalse((self.tmp_path / "runtime").exists())
+
     def test_code_only_upgrade_preserves_environment_dependencies_and_private_files(self):
         source=fixture_source(self.tmp_path)
         runtime=self.tmp_path/'existing runtime'

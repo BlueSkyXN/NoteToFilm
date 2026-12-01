@@ -33,6 +33,7 @@ def parser():
     info = commands.add_parser("install-info", help="Show runtime and local media dependencies")
     info.add_argument('--require-audio', action='store_true')
     info.add_argument('--require-render', action='store_true')
+    info.add_argument('--require-web', action='store_true', help='检查网页动画渲染所需的 Playwright 与 FFmpeg')
     info.add_argument('--font-file')
     info.add_argument('--font-index', type=int, default=0, help='Face index inside a TTC/OTC font collection')
     imp = commands.add_parser("import", help="Copy actual media into the project and register it")
@@ -115,6 +116,7 @@ def parser():
     compose.add_argument("project")
     compose.add_argument("--manifest", required=True)
     compose.add_argument("--plan-only", action="store_true")
+    compose.add_argument("--stems", action="store_true", help="另存旁白轨和每层背景声为 WAV，用于分层量电平")
     motion = commands.add_parser('motion', help='从参数化图层、关键帧和路径生成项目动效素材')
     motion.add_argument('project')
     motion.add_argument('--manifest', required=True)
@@ -369,6 +371,8 @@ def dispatch(args):
             checks.append({'name':'audio_dependencies','passed':bool(edge_version and result['ffprobe'])})
         if args.require_render:
             checks.append({'name':'render_dependencies','passed':bool(result['ffmpeg'] and result['ffprobe'] and support['pillow'] and support['ffmpeg_overlay'])})
+        if args.require_web:
+            checks.append({'name':'web_dependencies','passed':bool(result['web_rendering']['playwright'] and result['ffmpeg'])})
         if args.font_file:
             from .text_overlay import _font
             try:
@@ -433,6 +437,8 @@ def dispatch(args):
         if args.background_audio or background_updates:
             if not document.get('background_audio'):
                 raise NTFError('settings_parameters','Select background-audio before updating its mix parameters.')
+            if isinstance(document['background_audio'], list):
+                raise NTFError('settings_parameters','background_audio 是多层列表；逐层参数请直接编辑 project.json 或合成清单。')
             document['background_audio'].update(background_updates)
             changed = True
         _settings({"output": document.get("output", {})})
@@ -477,7 +483,9 @@ def dispatch(args):
                 request[key] = value
         return run(project, action_id=add_request(project, request))
     if args.command == "compose":
-        return compose_project(project, read_json(args.manifest), render=not args.plan_only)
+        if args.stems and args.plan_only:
+            raise NTFError('compose_parameters', '--stems 需要渲染出成片；不要和 --plan-only 同时使用。')
+        return compose_project(project, read_json(args.manifest), render=not args.plan_only, stems=args.stems)
     if args.command == 'motion':
         from .motion import motion_project
         return motion_project(project, read_json(args.manifest), scene_ids=args.scene_ids, stage=args.stage,

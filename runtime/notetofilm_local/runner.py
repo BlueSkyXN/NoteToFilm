@@ -137,7 +137,7 @@ def _prepare_manifest(project, manifest):
     return manifest
 
 
-def compose_project(project, manifest, render=True, attempt_id=None):
+def compose_project(project, manifest, render=True, attempt_id=None, stems=False):
     from .compose import compose
     rid = "r_" + uuid.uuid4().hex[:12]
     output_dir = project.root / "renders" / rid
@@ -146,11 +146,14 @@ def compose_project(project, manifest, render=True, attempt_id=None):
     resolved = _prepare_manifest(project, resolved)
     atomic_json(output_dir / "inputs.json", {"project": project.document, "storyboard": project.storyboard,
                                               "selection": project.state["selection"], "manifest": resolved})
-    result = compose(project.root, resolved, output_dir, render=render)
+    result = compose(project.root, resolved, output_dir, render=render, stems=stems)
     normalized = {}
     for key, value in result.items():
         if key.endswith("_path") and value:
             normalized[key] = project.path(value).relative_to(project.root).as_posix()
+        elif key == "stems":
+            normalized[key] = [{**stem, "path": project.path(stem["path"]).relative_to(project.root).as_posix()}
+                               for stem in value]
         else:
             normalized[key] = value
     normalized["id"] = rid

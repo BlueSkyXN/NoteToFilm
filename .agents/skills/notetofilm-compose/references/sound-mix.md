@@ -1,6 +1,6 @@
 # 声音后期：底声、音效与音乐让位
 
-旁白由每镜的 `audio` 和 `audio_policy` 处理；环境底声、音效和音乐在合成清单里只有一条 `background_audio`，按固定音量叠加，不会在旁白处自动压低。所以先把这三层按时间预混成一条底声文件，导入后作为 `background_audio`，音量设 `1.0`，电平在预混时定好。
+旁白由每镜的 `audio` 和 `audio_policy` 处理；环境底声、音效和音乐写在合成清单的 `background_audio` 里，可以是一层，也可以是最多 8 层的列表。给某一层加 `duck`，它会在旁白处自动压低，旁白在哪几段由合成按各镜配音的实际位置算出。写法见下文“多层底声与旁白让位”。
 
 ## 四层的顺序
 
@@ -94,100 +94,32 @@ ntf inspect PROJECT/assets/audio/score_….wav --audio-check --drop 8.0 --output
 
 检查：`ntf inspect FILE --audio-check --drop 重拍秒数 --output DIR` 给出倍频程平衡、重拍前的凹陷量和波形、频谱图。凹陷不到 4 dB 说明鼓或铺底没停；低频比 1 kHz 高出 14 dB 以上会轰。打开 `audio_wave.png` 看音量起伏是否和所选曲线一致（吸气 → 爆发在重拍处最满，累加一路变厚，抽空处断崖），`audio_spectrum.png` 看低频是否一直轰着、高频是否完全没有。哪一轨出了问题，加 `--stems` 重渲，逐条听或看分轨。Agent 听不到声音，交付时写明听感未经人耳确认，请用户开声音看一遍。
 
-## 按时间表预混底声
+## 多层底声与旁白让位
 
-先用 `ntf compose PROJECT --manifest FILE --plan-only` 得到全片的时间安排。脚本所需的 `duration_seconds` 和 `scenes` 可从命令输出的 JSON 或合成后的 `timeline.json` 读取。把下面的脚本存进项目（例如 `work/premix_bed.py`），用 NoteToFilm CLI 的 Python 或系统 Python 运行，只依赖标准库和 FFmpeg。
+底噪、音效和音乐各自导入成一个采用位，在清单里写成列表，合成时一起混入，不必先预混成一个文件。
 
-```python
-"""按合成时间表预混一条底声：房间底噪、定时音效，以及在旁白处让位的音乐。"""
-import argparse
-import json
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
-
-p = argparse.ArgumentParser()
-p.add_argument('--timeline', required=True)                 # compose --plan-only 的输出或 timeline.json
-p.add_argument('--output', required=True)                   # 新文件，不覆盖已导入的素材
-p.add_argument('--room')                                    # 房间底噪，循环铺满全片
-p.add_argument('--music')                                   # 用户提供或已授权的音乐
-p.add_argument('--music-gain-db', type=float, default=-18)  # 没有旁白时的音乐电平
-p.add_argument('--duck-db', type=float, default=-10)        # 旁白期间再降低多少
-p.add_argument('--ramp', type=float, default=0.6)           # 降低与恢复的过渡秒数
-p.add_argument('--merge-gap', type=float, default=1.5)      # 两段旁白间隔短于此值时音乐不回升
-p.add_argument('--sfx', action='append', default=[])        # 秒数:文件:增益dB，可重复
-a = p.parse_args()
-output = Path(a.output)
-output_exists = f'输出文件 {output} 已存在，请为 --output 指定新文件名。'
-if output.exists() or output.is_symlink():
-    p.error(output_exists)
-
-timeline = json.load(open(a.timeline, encoding='utf-8'))
-total = float(timeline['duration_seconds'])
-windows = sorted([s['start_seconds'] + s['audio']['start_seconds'],
-                  s['start_seconds'] + s['audio']['start_seconds'] + s['audio']['duration_seconds']]
-                 for s in timeline['scenes'] if s.get('audio'))
-merged = []
-for start, end in windows:
-    if merged and start - merged[-1][1] < a.merge_gap:
-        merged[-1][1] = max(merged[-1][1], end)
-    else:
-        merged.append([start, end])
-
-cmd, filters, labels = ['ffmpeg', '-v', 'error', '-nostdin', '-n'], [], []
-fmt = 'aformat=sample_rates=48000:channel_layouts=stereo'
-def add(path, loop=False):
-    cmd.extend((['-stream_loop', '-1'] if loop else []) + ['-i', path])
-    return cmd.count('-i') - 1
-if a.room:
-    filters.append(f'[{add(a.room, loop=True)}:a]{fmt},atrim=end={total}[room]'); labels.append('[room]')
-if a.music:
-    r, level = a.ramp, '0'
-    for s, e in merged:   # 每段旁白前后 r 秒内线性降低和恢复，取各段的最大值
-        term = f'clip(min((t-{s - r:.3f})/{r},({e + r:.3f}-t)/{r}),0,1)'
-        level = term if level == '0' else f'max({level},{term})'
-    gain = f'{10 ** (a.music_gain_db / 20):.5f}*(1-{1 - 10 ** (a.duck_db / 20):.5f}*{level})'
-    filters.append(f"[{add(a.music)}:a]{fmt},atrim=end={total},volume='{gain}':eval=frame[music]"); labels.append('[music]')
-for k, item in enumerate(a.sfx):
-    at, rest = item.split(':', 1); path, db = rest.rsplit(':', 1)
-    filters.append(f'[{add(path)}:a]{fmt},volume={db}dB,adelay={round(float(at) * 1000)}:all=1[s{k}]'); labels.append(f'[s{k}]')
-filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,apad,atrim=end={total}[bed]")
-
-with tempfile.TemporaryDirectory(prefix='.premix-', dir=output.parent) as staging:
-    rendered = Path(staging) / output.name
-    subprocess.run(cmd + ['-filter_complex', ';'.join(filters), '-map', '[bed]', '-c:a', 'pcm_s16le', str(rendered)], check=True)
-    try:
-        destination = output.open('xb')
-    except FileExistsError:
-        p.error(output_exists)
-    try:
-        with destination, rendered.open('rb') as source:
-            shutil.copyfileobj(source, destination)
-    except BaseException:
-        output.unlink(missing_ok=True)
-        raise
-
-print(json.dumps({'output': a.output, 'duration_seconds': total, 'narration_windows': merged}, ensure_ascii=False))
+```json
+"background_audio": [
+  {"selection": "film.music", "volume": 0.13, "fade_out_seconds": 2,
+   "duck": {"db": -10, "ramp_seconds": 0.6, "merge_gap_seconds": 1.5}},
+  {"selection": "film.sfx", "volume": 0.2},
+  {"selection": "film.room", "volume": 0.05, "loop": true}
+]
 ```
 
-```bash
-ntf compose PROJECT --manifest work/manifest.json --plan-only > work/plan.json
-python3 work/premix_bed.py --timeline work/plan.json --output work/bed-v1.wav \
-  --room work/roomtone.wav --music sources/music.wav \
-  --sfx 7.4:work/chime.wav:-6 --sfx 15.58:work/whoosh.wav:-8 --sfx 21.5:work/thud.wav:-4
-ntf import PROJECT work/bed-v1.wav --select film.background
-```
+- 每一层的字段和单层写法相同：`volume`（线性倍数，0.13 约 −18 dB，0.05 约 −26 dB）、`start_seconds`、`trim_start`、`duration_seconds`、`loop`、`fade_in_seconds`、`fade_out_seconds`。
+- `duck` 只加在要让位的层上，通常是音乐。`db` 是旁白期间再降低多少（−60 到 0，默认 −10）；`ramp_seconds` 是降低和恢复的过渡（默认 0.6），旁白开始时已经降到位；两段旁白的间隔短于 `merge_gap_seconds`（默认 1.5）时当作一段，音乐不在短停顿里反复升降。
+- 旁白窗口取各镜 `audio` 配音的实际起止，模型原声（`native`）不计入。算出的窗口写在 `timeline.json` 的 `background_audio[].duck.windows`，`--plan-only` 也会写出，可以先看窗口再渲染。剪辑、旁白或转场改了，重新合成即可，窗口跟着新的时间表走。
+- 几个零散音效可以各占一层，用 `start_seconds` 定位（呼啸声提前到最响点对准切点）。音效多时写进 `ntf score` 脚本的音效总线，导出成一层。`ntf score` 的输出已做过母带处理，放进来同样用 `volume` 定电平。
+- `ntf settings --background-audio` 只管单层；多层写在合成清单里，或直接编辑 project.json。
 
-预混输出已存在时，换用一个新文件名。清单里写 `"background_audio": {"selection": "film.background", "volume": 1.0}`，再正式合成。片子的剪辑、旁白或转场改了，先重跑 `--plan-only` 取得新的镜头时间，再预混一个新版本。
-
-起点参数：音乐在无旁白处约 −18 dB，旁白期间再降 6–12 dB，过渡 0.3–1 秒。旁白片按结果核对：说话时配乐合计比人声低 15 dB 以上，铺底长音更低，或者说话时停掉、只在开头、转折和结尾出现；压在说话上的音效比人声低 10 dB 以上。这些是第一次试混的起点，按曲子的鼓点、旋律和低频调整，突出的鼓点和旋律即使平均电平低也会干扰人声。只有室内底噪时不必设让位。
+起点参数：音乐在无旁白处约 −18 dB（`volume` 约 0.13），旁白期间再降 6–12 dB（`duck.db` −6 到 −12），过渡 0.3–1 秒。旁白片按结果核对：说话时配乐合计比人声低 15 dB 以上，铺底长音更低，或者说话时停掉、只在开头、转折和结尾出现；压在说话上的音效比人声低 10 dB 以上。这些是第一次试混的起点，按曲子的鼓点、旋律和低频调整，突出的鼓点和旋律即使平均电平低也会干扰人声。只有室内底噪时不必设让位。
 
 ## 检查
 
 - `ntf inspect FILM --decode --audio-check` 看整体响度和真峰值；`ntf inspect FILM --scan --timeline TIMELINE` 的静音区间核对底声是否连续，`digital_silence_seconds` 应只出现在有意的黑场或静默处。
-- 合成把每镜时长取整到帧，镜头多时成片会比时间表总长多出零点几秒。配乐或底声只写到时间表总长，片尾就会出现一小段数字静音。底噪多铺约 1 秒，音乐的收尾仍按时间表安排。
-- 验证音乐让位时，用同一份时间表单独预混两条音乐检查轨。只传 `--music`，一条使用计划中的 `--duck-db`，另一条设 `--duck-db 0`，分别输出到新文件。用 `ffmpeg -i work/music-duck.wav -map 0:a:0 -af "atrim=start=20.7:duration=0.6,astats=metadata=0" -f null -` 读取 `RMS level dB`。两条轨都截取时间表中同一个旁白内部的窗口，按实际位置调整 `start` 和 `duration`。成片的混合音轨用于检查整体响度和旁白清晰度。
-- 旁白片听着“有底噪”“音效乱”时，先把三层分开量：按时间表把各镜配音放回原位，合成一条旁白轨；配乐和音效按预混时的增益和让位各算一条；再按 0.5 秒窗口算各自电平。看说话的时段：配乐的能量平均比人声低多少（目标 15 dB 以上），音效有几处和人声相差不到 10 dB、落在哪几秒。铺底长音只比人声低几 dB 时，听起来就是背景噪声；比人声还响的音效，多半是给镜头运动配的气流声。单个窗口可以用上面的 `astats` 读法核对。
+- 底噪层设 `loop: true` 铺满全片，片尾就不会掉成数字静音；音乐的收尾用 `duration_seconds` 和 `fade_out_seconds` 安排。
+- 分层量电平：`ntf compose PROJECT --manifest FILE --stems` 在本次渲染目录的 `stems/` 下另存 `voice.wav`（各镜旁白与保留的原声）和从 `background-01.wav` 起的每一层（已含音量、让位和淡入淡出，未经全片响度处理，只比各轨之间的差值）。单个窗口用 `ffmpeg -i stems/background-01.wav -map 0:a:0 -af "atrim=start=20.7:duration=0.6,astats=metadata=0" -f null -` 读 `RMS level dB`，窗口从 `duck.windows` 里取。成片的混合音轨用于检查整体响度和旁白清晰度。
+- 旁白片听着“有底噪”“音效乱”时，先加 `--stems` 重新合成，把旁白轨和各层按 0.5 秒窗口分别算电平。看说话的时段：配乐的能量平均比人声低多少（目标 15 dB 以上），音效有几处和人声相差不到 10 dB、落在哪几秒。铺底长音只比人声低几 dB 时，听起来就是背景噪声；比人声还响的音效，多半是给镜头运动配的气流声。
 - 说话时去掉配乐以后，句子之间常掉成数字零，戴耳机听像断音。铺一层很轻的房间底噪（工具箱“房间底噪”），比人声低 20 dB 以上就够，再用 `--scan` 确认 `digital_silence_seconds` 归零。
 - 能试听的人用耳机和手机扬声器各听一次：第一句话是否完整进入，镜头切换时环境声是否突变，关键数字是否被音乐盖住，片尾是否自然结束。Agent 听不到声音时，在交付说明里写明听感未经人耳确认。

@@ -26,6 +26,7 @@
 | 单独配音 | `ntf audio PROJECT --text TEXT --voice zh-CN-XiaoxiaoNeural` |
 | 按明确清单合成 | `ntf compose PROJECT --manifest FILE` |
 | 只计算合成方案 | `ntf compose PROJECT --manifest FILE --plan-only` |
+| 合成并另存旁白轨与每层背景声 | `ntf compose PROJECT --manifest FILE --stems` |
 | 制作参数化动效素材 | `ntf motion PROJECT --manifest FILE [--scene ID]` |
 | 动效预检与压缩预览 | `ntf motion PROJECT --manifest FILE --plan-only` / `--preview-only --preview-time SECONDS` |
 | 探测媒体、完整解码与JPEG抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
@@ -79,7 +80,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
 
-`settings`支持`--background-audio ASSET_ID`、`--background-volume`、`--background-start-seconds`、`--background-trim-start`、`--background-duration`、`--background-loop`、`--background-fade-in/out`。`--no-background-audio`移除背景轨；`--loudness-lufs`和`--true-peak-db`设置全片响度处理，`--no-loudness-normalization`关闭归一化。修改后重新plan。
+`settings`支持`--background-audio ASSET_ID`、`--background-volume`、`--background-start-seconds`、`--background-trim-start`、`--background-duration`、`--background-loop`、`--background-fade-in/out`。`--no-background-audio`移除背景轨；`--loudness-lufs`和`--true-peak-db`设置全片响度处理，`--no-loudness-normalization`关闭归一化。修改后重新plan。这些参数只管单层背景声；多层背景声和旁白让位（`duck`）写在合成清单的 `background_audio` 列表里，`compose --stems` 另存旁白轨和各层 WAV，写法在 compose Skill 的声音后期说明。
 
 `inspect --expect-width W --expect-height H --expect-fps FPS --expect-duration SECONDS --duration-tolerance .1 --expect-audio yes`核对实际规格；`--audio-check`测量音量和响度。`--min-mean-dbfs`、`--max-peak-dbfs`控制静音和样本峰值判定，`--expect-loudness-lufs`及`--loudness-tolerance`控制整体响度判定。返回verification.checks；任何指定检查失败时退出码为2。无验收参数时只探测，不声明质量通过。
 
@@ -99,7 +100,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
 
-`install-info --require-audio --require-render --font-file FONT`可检查实际入口的依赖与字体可读性，失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
+`install-info --require-audio --require-render --require-web --font-file FONT`可检查实际入口的依赖与字体可读性（`--require-web` 查 Playwright 与 FFmpeg，不启动浏览器），失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
 
 `timing --js FILE` 把正式分镜的镜头窗口（`planned_window`，先 `--apply`）和所采用配音的词边界写成项目内的 ES 模块：`TL`（`dur` 与各镜 `id`、`start`、`dur`、`voice`、`words`，秒从片头算起）、`DUR`、`SC`、`W(id, word, n)`（某镜第 n 次说到 word 这个词的时刻，逐字相同）和 `P(id, phrase, n)`（某镜第 n 次说到短语的时刻：从某个词的开头起，连续几个词拼起来以它开头，忽略空格和标点；词边界常把一句话切成“120 个”“取件”“码”这样的块，用 P 才落得准，“能”也不会落在“功能”上；找不到时两者都报错）。页面里的字和动作落在 `W('s05', '通知')` 或 `P('s05', '通知顾客')` 这样的时刻上，不要自己写按包含关系找词的函数；改旁白或重新 `--apply` 后重新导出。词边界缺失的镜头列在 `scenes_without_words`，那几镜用 `SC[id].voice` 加秒数。
 
