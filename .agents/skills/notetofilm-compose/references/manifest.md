@@ -118,6 +118,8 @@ subtitles_mode 为 burn 时，subtitle_renderer 可选 auto、libass、pillow。
 
 背景轨可用trim_start和duration_seconds选择范围；无loop时默认使用可用片段与全片剩余窗口中较短的一段，超出素材的显式片长需要主动开启loop。淡入淡出必须装入背景片长。每镜silent静音其自身音轨，独立背景轨仍按全片配置叠加。
 
+`background_audio` 也可以写成 1 到 8 层的列表，每层字段同上，一起混入。某一层加 `"duck": {"db": -10, "ramp_seconds": 0.6, "merge_gap_seconds": 1.5}` 时，它在各镜旁白播放期间压低 `db` 分贝；算出的旁白窗口写在 `timeline.json` 的 `background_audio[].duck.windows`。写法和起点参数见 [声音后期](sound-mix.md)。`ntf compose ... --stems` 另把旁白轨和每层背景声存为本次渲染目录 `stems/` 下的 WAV，结果里的 `stems` 列出路径。
+
 默认不归一化。显式设置audio_loudness_lufs后使用EBU R128响度处理，目标范围-70至-5 LUFS；audio_true_peak_db范围-9至0 dBTP，默认-2。背景轨在最终AAC编码前混合，字幕烧录沿用已合成的音轨。
 
 该参数触发合成时的响度处理，最终编码后的 LUFS 与真峰值仍需实测。需要更精确校准时使用 [交付命令](delivery.md) 中的 `ntf normalize` 双遍处理。

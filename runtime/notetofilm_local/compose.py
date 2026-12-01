@@ -502,13 +502,14 @@ def _embed_subtitles(source, tracks, output):
     run_media_command(args + ["-movflags", "+faststart", str(output)])
 
 
-def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True) -> dict:
+def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False) -> dict:
     """Plan and optionally render an explicit scene manifest.
 
     A video may be trimmed to a known narration window. Extending past its end
     needs ``hold: true``; this holds only the final image and pads native sound
     with silence. Subtitle times are local to narration by default, or local to
     the scene for native audio; ``subtitles_offset_seconds`` overrides that offset.
+    ``stems`` also writes the scene audio and each background layer as WAV files.
     """
     root = Path(project_root).expanduser().resolve()
     output_dir = project_path(root, output_dir, must_exist=False)
@@ -553,7 +554,10 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     native_cues = sorted((cue for scene in scenes for cue in scene["native_subtitles"]),
                          key=lambda cue: (cue["start_seconds"], cue["end_seconds"]))
     from .audio_post import plan_background, final_audio_arguments
-    background = plan_background(root, manifest.get('background_audio'), cursor, cache)
+    voice_windows = [(s['start_seconds'] + s['audio']['start_seconds'],
+                      s['start_seconds'] + s['audio']['start_seconds'] + s['audio']['duration_seconds'])
+                     for s in scenes if s['audio']]
+    background = plan_background(root, manifest.get('background_audio'), cursor, cache, voice_windows)
     video_path = output_dir / "video.mp4"
     timeline_path = output_dir / "timeline.json"
     subtitle_path = output_dir / "subtitles.srt" if cues and settings["subtitles_mode"] != "none" else None
@@ -613,7 +617,7 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
             _concat_list(rendered, listing)
             picture_input = ["-f", "concat", "-safe", "1", "-i", str(listing)]
         partial = output_dir / "video.partial.mp4"
-        audio_inputs, audio_filters = final_audio_arguments(settings, background, cursor)
+        audio_inputs, audio_filters, stem_labels = final_audio_arguments(settings, background, cursor, stems=stems)
         native_input = []
         if settings["audio_tracks"] == "dual":
             native_parts = [_render_native_audio(scene, segment_root / f"scene_{i:04d}") for i, scene in enumerate(scenes)]
@@ -638,6 +642,14 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
             args += ["-c:v", "copy"]
         args += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-t", _seconds(cursor),
                  "-movflags", "+faststart", str(partial)]
+        stem_files = []
+        if stem_labels:
+            stem_dir = output_dir / "stems"
+            stem_dir.mkdir(exist_ok=True)
+            for name, label in stem_labels:
+                stem_path = stem_dir / f"{name}.wav"
+                args += ["-map", label, "-c:a", "pcm_s16le", "-ar", "48000", "-t", _seconds(cursor), str(stem_path)]
+                stem_files.append({"name": name, "path": str(stem_path)})
         run_media_command(args, cwd=output_dir)
         if text_renderer == "pillow":
             with_text = output_dir / "video.text.partial.mp4"
@@ -659,6 +671,8 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
         timeline_path.write_text(json.dumps(timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         result.update(video_path=str(video_path), mp4_path=str(video_path), duration_seconds=actual["duration_seconds"],
                       rendered=True, media=actual)
+        if stem_files:
+            result["stems"] = stem_files
         return result
     except NTFError as exc:
         timeline.update(status="failed", error={"code": exc.code, "message": str(exc)})

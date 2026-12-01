@@ -115,4 +115,70 @@ class AudioDeliveryTests(unittest.TestCase):
         self.assertEqual(code,2)
         self.assertTrue(any(c['name']=='max_volume_dbfs' and not c['passed'] for c in result['verification']['checks']))
 
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+class BackgroundLayerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=c=blue:s=160x90','-frames:v','1','-y',str(self.root/'still.png')],check=True)
+        for name,frequency,duration in (('voice',880,1.0),('music',220,1.5),('room',110,1.0)):
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',f'sine=frequency={frequency}:duration={duration}','-y',
+                            str(self.root/f'{name}.wav')],check=True)
+        # Narration plays 1.5–2.5 s; music starts at 0.5 s and dips 20 dB under the narration.
+        self.manifest={'output':{'width':160,'height':90,'fps':10},'scenes':[{'id':'s1','duration_seconds':4,
+            'visuals':[{'path':'still.png'}],'audio':{'path':'voice.wav','start_seconds':1.5}}],
+            'background_audio':[{'path':'music.wav','volume':.5,'loop':True,'start_seconds':.5,
+                                 'duck':{'db':-20,'ramp_seconds':.2}},
+                                {'path':'room.wav','volume':.1,'loop':True}]}
+    rms=AudioDeliveryTests.rms
+    def test_layers_mix_duck_under_narration_and_write_stems(self):
+        result=compose(self.root,self.manifest,self.root/'layers',stems=True)
+        stems={stem['name']:stem['path'] for stem in result['stems']}
+        self.assertEqual(sorted(stems),['background-01','background-02','voice'])
+        music=stems['background-01']
+        self.assertLess(self.rms(music,.1,.2),5)
+        before,ducked,after=self.rms(music,.8,.3),self.rms(music,1.8,.4),self.rms(music,3.0,.3)
+        self.assertGreater(before,1000)
+        self.assertLess(ducked,before*.2)
+        self.assertGreater(after,before*.8)
+        self.assertGreater(self.rms(stems['background-02'],.2,.3),100)
+        self.assertGreater(self.rms(stems['voice'],1.8,.4),1000)
+        self.assertLess(self.rms(stems['voice'],.5,.3),5)
+        self.assertGreater(self.rms(result['video_path'],1.8,.4),1000)
+        timeline=json.loads(Path(result['timeline_path']).read_text(encoding='utf-8'))
+        self.assertEqual(timeline['background_audio'][0]['duck']['windows'],[[1.5,2.5]])
+        self.assertIsNone(timeline['background_audio'][1]['duck'])
+    def test_single_object_keeps_its_planned_shape(self):
+        self.manifest['background_audio']={'path':'room.wav','volume':.2,'loop':True}
+        result=compose(self.root,self.manifest,self.root/'single',render=False)
+        timeline=json.loads(Path(result['timeline_path']).read_text(encoding='utf-8'))
+        self.assertIsInstance(timeline['background_audio'],dict)
+        self.assertIsNone(timeline['background_audio']['duck'])
+        self.assertNotIn('stems',result)
+    def test_invalid_layers_name_the_layer(self):
+        cases=[([],'1 to 8'),([{'path':'room.wav','loop':True}]*9,'1 to 8'),
+               ([{'path':'room.wav','loop':True,'duck':{'db':3}}],'background_audio[0]'),
+               ([{'path':'room.wav','loop':True},{'path':'room.wav','loop':True,'duck':{'ramp':.5}}],'background_audio[1]'),
+               ([{'path':'room.wav','loop':True,'duck':{'ramp_seconds':0}}],'ramp_seconds')]
+        for index,(layers,message) in enumerate(cases):
+            with self.subTest(index=index):
+                self.manifest['background_audio']=layers
+                with self.assertRaises(NTFError) as error:
+                    compose(self.root,self.manifest,self.root/f'invalid-{index}',render=False)
+                self.assertEqual(error.exception.code,'background_audio_invalid')
+                self.assertIn(message,str(error.exception))
+    def call(self,*args):
+        stderr=io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(stderr):code=main([*map(str,args)])
+        return code,stderr.getvalue()
+    def test_settings_refuses_per_field_updates_on_a_layer_list(self):
+        project=init_project(self.root/'project','Fixture')
+        document=json.loads((project.root/'project.json').read_text(encoding='utf-8'))
+        document['background_audio']=[{'asset_id':'a'},{'asset_id':'b'}]
+        atomic_json(project.root/'project.json',document)
+        code,stderr=self.call('settings',project.root,'--background-volume','0.2')
+        self.assertEqual(code,2);self.assertIn('settings_parameters',stderr)
+        code,stderr=self.call('compose',project.root,'--manifest',self.root/'missing.json','--plan-only','--stems')
+        self.assertEqual(code,2);self.assertIn('compose_parameters',stderr)
+
 if __name__=='__main__':unittest.main()
