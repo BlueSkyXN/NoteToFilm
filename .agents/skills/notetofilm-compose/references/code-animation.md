@@ -97,13 +97,15 @@ ntf web-render PROJECT --page animation/demo/hybrid.html --scene demo --subframe
 
 大改之前，把页面、旁白、时间锚点和配乐脚本复制一份快照（例如 `snap-v7/`），旧版成片等用户确认后再清理，回退时能原样重出。
 
+两种画面要同时保留、共用旁白和配音时（例如一个主版、一个候选版），留在同一个项目里，分开三样：页面入口（把 `index.html` 复制成 `comic.html`，改它引入的动画脚本）、采用位（渲染加 `--select web.comic`，配乐也换一个采用位）和合成清单（复制一份，把里面的 `web.film` 换成新采用位，用 `ntf compose PROJECT --manifest edit/manifest-comic.json` 出片）。不加 `--select` 时两版都采用到 `web.<scene>`，后渲的会顶掉先渲的。交付时写明哪版是主版、哪版是候选。
+
 ## 预览、渲染与接入
 
-1. 静帧预览：`ntf web-render PROJECT --page animation/s02 --scene s02 --preview-time 1 --preview-time 3.5 --text-check`。预览时刻须在页面时长以内。输出各时刻的 PNG，并在另一页面按不同顺序重画同样的时刻做比对；`deterministic` 为 false 时，按 `nondeterministic` 给出的时刻查找跨帧状态、随机数、实时时钟或晚到的资源。`--text-check` 记录 Canvas 与 DOM/SVG 文字的位置，报告出界（CUT，展示级大字出血记为 BLEED）、两段文字重叠（OVERLAP）和字过小（TINY，下限为画高的 2.5%，720p 约 18px，次要标注也按此；换成设计坐标的算法见上文“按缩放后的大小定字号”），并输出标好框的图；WebGL 纹理和图片里的字看不到，要自己看。
+1. 静帧预览：`ntf web-render PROJECT --page animation/s02 --scene s02 --preview-time 1 --preview-time 3.5 --text-check`。预览时刻须在页面时长以内。输出各时刻的 PNG，并在另一页面按不同顺序重画同样的时刻做比对；`deterministic` 为 false 时，按 `nondeterministic` 给出的时刻查找跨帧状态、随机数、实时时钟或晚到的资源。`--text-check` 记录 Canvas 与 DOM/SVG 文字的位置，报告出界（CUT，展示级大字出血记为 BLEED）、两段文字重叠（OVERLAP）、字幕烧进画面时落进字幕区（SUBTITLE，题签和图表标注最容易压到字幕，镜头推近时尤其要看）和字过小（TINY，下限为画高的 2.5%，720p 约 18px，次要标注也按此；换成设计坐标的算法见上文“按缩放后的大小定字号”），并输出标好框的图；WebGL 纹理和图片里的字看不到，要自己看。
 2. 整片文字检查：`ntf web-render PROJECT --page animation/film --scene film --text-scan 0.25`，按 0.25 秒间隔把整片过一遍，一分多钟的片子约一分钟扫完。每次改了镜头运动、推拉幅度或版面，正式渲染前都扫一遍：加运镜最容易把原本好好的字推出画外。`spans` 里只在一次取样出现的，多半是镜头移动途中经过；连续几次都在的，是停住时就有的问题，要改。
 3. 渲染：去掉 `--preview-time`，逐帧调用 `render(t, frame)`（`frame.time` 是这一帧的名义时刻），按项目画幅和帧率截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）。时长默认读页面的 `window.DUR`，也可用 `--duration` 指定。页面目录内的文件和渲染参数不变时复用已有素材，`--force` 另生成新版本。
    质感参数：`--dpr 2` 超采样后缩回项目画幅，细线和小字更干净，渲染约慢 3 倍；`--subframes 4` 每帧平均 4 个子帧得到运动模糊（`--shutter` 调快门比例，默认 0.5），渲染时间乘以子帧数；`--grain 4–8` 在编码时叠加随时间变化的颗粒，不在页面里逐帧画噪点；颗粒会让文件大幅变大，使用前看 [motion-craft.md](motion-craft.md) 第 9 节。
-   试改阶段用 `--subframes 1` 或 `2` 看节奏和构图，定稿再用 4；整支已经渲好、只改了某几秒时，用 `--range 开始-结束` 只重渲那一段并拼回当前采用的整片（几分钟，而不是整支的几十分钟）。`--dpr`、`--subframes`、`--shutter` 照整片渲染时的写，不同会被拒绝并列出原值；局部重渲还需要 `render` 可选依赖里的 Pillow。改动牵动了时间表、旁白或别处的画面时，整支重渲。
+   试改阶段用 `--subframes 1` 或 `2` 看节奏和构图，定稿再用 4；整支已经渲好、只改了某几秒时，用 `--range 开始-结束` 只重渲那一段并拼回当前采用的整片（几分钟，而不是整支的几十分钟）；几处一起改时重复写 `--range`，一次完成，整片只重新编码一遍。`--dpr`、`--subframes`、`--shutter` 照整片渲染时的写，不同会被拒绝并列出原值；局部重渲还需要 `render` 可选依赖里的 Pillow。改动牵动了时间表、旁白或别处的画面时，整支重渲。
 4. 合成清单按 `{"selection": "web.s02"}` 引用。
 5. 用 `ntf sheet` 检查关键变化的时点，以及文字是否裁切或重叠。
 

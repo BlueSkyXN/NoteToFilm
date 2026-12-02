@@ -12,7 +12,7 @@ from unittest import mock
 from notetofilm_local.errors import NTFError
 from notetofilm_local.project import init_project
 from notetofilm_local import web_render
-from notetofilm_local.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, analyze_text
+from notetofilm_local.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, _parse_ranges, analyze_text, subtitle_band
 
 ROOT = Path(__file__).resolve().parents[2]
 STARTER = ROOT / '.agents/skills/notetofilm-compose/assets/code-animation'
@@ -102,7 +102,8 @@ class WebRenderEntryTests(unittest.TestCase):
         with mock.patch.object(web_render, '_Session') as session:
             for options in ({'text_scan': 0}, {'text_scan': 20}, {'text_scan': True},
                             {'text_scan': .25, 'preview_times': [1]}, {'time_range': '5'}, {'time_range': '4-2'},
-                            {'time_range': '1-2', 'preview_times': [1]}, {'time_range': '1-2', 'grain': 8}):
+                            {'time_range': '1-2', 'preview_times': [1]}, {'time_range': '1-2', 'grain': 8},
+                            {'time_range': ['1-2', '4-3']}):
                 with self.subTest(options=options):
                     self.assertEqual(self.code(page='animation/s01', scene_id='s01', duration=3, **options), 'web_render_parameters')
             session.assert_not_called()
@@ -114,6 +115,12 @@ class WebRenderEntryTests(unittest.TestCase):
         self.assertEqual((error.exception.code, str(error.exception)),
                          ('render_dependency_missing', '--range 需要 render 依赖中的 Pillow。'))
         session.assert_not_called()
+
+    def test_ranges_are_sorted_and_overlaps_merged(self):
+        self.assertIsNone(_parse_ranges(None))
+        self.assertIsNone(_parse_ranges([]))
+        self.assertEqual(_parse_ranges('1-2'), [(1.0, 2.0)])
+        self.assertEqual(_parse_ranges(['6-7', '1-2', '1.5-2.5', '2.5-3', '6.5-6.8']), [(1.0, 3.0), (6.0, 7.0)])
 
     def test_scan_spans_merge_consecutive_samples(self):
         hits = {('CUT', 'title'): [[1.0, [0, 0, 1, 1], 'a.png'], [1.25, [0, 0, 1, 1], None], [1.5, [0, 0, 1, 1], None],
@@ -185,6 +192,52 @@ class WebRenderEntryTests(unittest.TestCase):
         span = result['spans'][0]
         self.assertEqual((span['text'], span['start_seconds'], span['end_seconds'], span['samples']), ('edge', .5, .75, 2))
         self.assertTrue((self.project.root / span['marked_path']).is_file())
+
+    def test_text_scan_covers_only_the_given_ranges(self):
+        box = {'text': 'edge', 'x0': -20, 'y0': 10, 'x1': 60, 'y1': 30, 'size': 5, 'alpha': 1}
+        session = self.fake_session(png_for_time=lambda t: self.png((200, 200, 200)), boxes_for_time=lambda t: [box])
+        with mock.patch.object(web_render, '_Session', session):
+            result = web_render.web_render(self.project, 'animation/s01', scene_id='s01', text_scan=.25,
+                                           time_range=['1.5-2', '0-0.5'], width=160, height=90, fps=10)
+        self.assertEqual((result['samples'], result['ranges']), (4, [[0.0, 0.5], [1.5, 2.0]]))
+        self.assertNotIn('range', result)
+        self.assertEqual([(s['start_seconds'], s['end_seconds']) for s in result['spans']], [(0.0, .25), (1.5, 1.75)])
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_several_ranges_are_patched_in_one_encode(self):
+        output = {'width': 160, 'height': 90, 'fps': 10}
+        target = self.project.root / 'assets/videos/base.mp4'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=10:d=2',
+                        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(target)], check=True)
+        base = self.project.register_file(target, 'video', {'type': 'web', 'scene_id': 's01', 'page': 'animation/s01/index.html',
+                                                            'grain': 30}, 'web.s01')
+        session = self.fake_session(png_for_time=lambda t: self.png((250, 30, 30)))
+        with mock.patch.object(web_render, '_Session', session):
+            result = web_render.web_render(self.project, 'animation/s01', scene_id='s01',
+                                           time_range=['1.2-1.5', '0.2-0.5'], **output)
+        self.assertEqual((result['status'], result['frames_rendered'], result['base_asset_id'], result['ranges']),
+                         ('patched', 6, base['id'], [[0.2, 0.5], [1.2, 1.5]]))
+        state = json.loads((self.project.root / 'state.json').read_text())
+        self.assertEqual(state['selection']['web.s01'], result['asset_id'])
+        self.assertEqual(state['assets'][result['asset_id']]['source']['ranges'], [[0.2, 0.5], [1.2, 1.5]])
+
+        def frame(at):
+            return subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(at), '-i', str(self.project.root / result['path']),
+                                   '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+
+        def spread(raw):
+            reds = raw[0::3]
+            return max(reds) - min(reds)
+        for at in (.35, 1.35):   # 两段都换成新画的红色，并补上整片的颗粒
+            with self.subTest(at=at):
+                self.assertGreater(sum(frame(at)[0::3]) / (160 * 90), 150)
+                self.assertGreater(spread(frame(at)), 20)
+        for at in (.85, 1.85):   # 两段之间和之后保留原来的蓝色，不再叠颗粒
+            with self.subTest(at=at):
+                raw = frame(at)
+                self.assertGreater(raw[2], 200)
+                self.assertLess(spread(raw), 8)
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
     def test_range_rerenders_only_those_frames_into_the_adopted_video(self):
@@ -273,6 +326,35 @@ class WebRenderEntryTests(unittest.TestCase):
         found = {(i['type'], i['text'] if isinstance(i['text'], str) else tuple(i['text'])) for i in issues}
         self.assertEqual(found, {('CUT', 'runs off'), ('BLEED', 'HUGE'), ('OVERLAP', ('label one', 'label two')),
                                  ('TINY', 'footnote')})
+
+    def test_subtitle_band_follows_the_burned_subtitle_settings(self):
+        style = {'subtitle_font_size': 13}
+        self.assertIsNone(subtitle_band({}, 1280, 720))
+        self.assertIsNone(subtitle_band({**style, 'subtitles_mode': 'sidecar'}, 1280, 720))
+        bands = {renderer: subtitle_band({**style, 'subtitles_mode': 'burn', 'subtitle_renderer': renderer}, 1280, 720)
+                 for renderer in ('pillow', 'libass', 'auto')}
+        self.assertEqual(bands['pillow'], {'x0': 64, 'y0': 605, 'x1': 1216, 'y1': 656})
+        self.assertEqual(bands['libass'], {'x0': 64, 'y0': 634, 'x1': 1216, 'y1': 680})
+        self.assertEqual(bands['auto'], {'x0': 64, 'y0': 605, 'x1': 1216, 'y1': 680})   # auto 两种都可能，取并集
+
+    def test_text_inside_the_subtitle_band_is_reported(self):
+        band = {'x0': 64, 'y0': 605, 'x1': 1216, 'y1': 656}
+        box = lambda text, y0, y1: {'text': text, 'x0': 500, 'y0': y0, 'x1': 700, 'y1': y1, 'size': 30, 'alpha': 1}
+        boxes = [box('label in band', 588, 620), {**box('label above', 540, 600), 'x0': 800, 'x1': 1000}]
+        self.assertEqual([(i['type'], i['text']) for i in analyze_text(boxes, 1280, 720, subtitles=band)],
+                         [('SUBTITLE', 'label in band')])
+        self.assertEqual(analyze_text(boxes, 1280, 720), [])
+
+    def test_text_scan_reports_text_in_the_subtitle_band_when_subtitles_are_burned(self):
+        box = {'text': 'low label', 'x0': 40, 'y0': 76, 'x1': 100, 'y1': 80, 'size': 5, 'alpha': 1}
+        session = self.fake_session(png_for_time=lambda t: self.png((200, 200, 200)), boxes_for_time=lambda t: [box])
+        document = self.project.document
+        document['output'] = {**document.get('output', {}), 'subtitles_mode': 'burn', 'subtitle_renderer': 'pillow',
+                              'subtitle_font_size': 13}
+        (self.project.root / 'project.json').write_text(json.dumps(document))
+        with mock.patch.object(web_render, '_Session', session):
+            result = web_render.web_render(self.project, 'animation/s01', scene_id='s01', text_scan=.5, width=160, height=90, fps=10)
+        self.assertEqual((result['counts'], result['subtitle_band']), ({'SUBTITLE': 1}, {'x0': 8, 'y0': 75, 'x1': 152, 'y1': 82}))
 
     def test_text_wholly_outside_the_frame_is_not_reported(self):
         box = lambda text, x0, x1: {'text': text, 'x0': x0, 'y0': 100, 'x1': x1, 'y1': 130, 'size': 30, 'alpha': 1}
