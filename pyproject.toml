@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "notetofilm-local"
-version = "0.6.2"
+version = "0.7.0"
 description = "Local video production runtime for the NoteToFilm skill suite"
 readme = "README.md"
 license = "GPL-3.0-or-later"
