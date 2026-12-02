@@ -59,9 +59,29 @@ def _difference(a, b):
         return sum(histogram[25:]) / (first.size[0] * first.size[1])
 
 
-def analyze_text(boxes, width, height, *, min_size_ratio=.025, bleed_size_ratio=.08):
+def subtitle_band(output, width, height):
+    """Where a one-line burned-in subtitle sits, padded a little upward; None unless subtitles are burned in.
+    Pillow captions sit 5% of the width above the bottom, libass ones MarginV=16 ASS units; auto may use either."""
+    from .compose import _settings as checked
+    settings = checked({'output': dict(output or {})})
+    if settings['subtitles_mode'] != 'burn':
+        return None
+    font = max(1, round(settings['subtitle_font_size'] * height / 288))
+    margin = max(4, round(width * .05))
+    bands = []
+    if settings['subtitle_renderer'] in ('pillow', 'auto'):
+        bands.append((height - margin - max(1, round(font * 1.35)), height - margin))
+    if settings['subtitle_renderer'] in ('libass', 'auto'):
+        bottom = height - round(16 * height / 288)
+        bands.append((bottom - round(font * 1.2), bottom))
+    top = min(b[0] for b in bands) - max(2, round(font * .25))
+    return {'x0': margin, 'y0': max(0, top), 'x1': width - margin, 'y1': max(b[1] for b in bands)}
+
+
+def analyze_text(boxes, width, height, *, min_size_ratio=.025, bleed_size_ratio=.08, subtitles=None):
     """Classify text boxes: CUT (crossing the frame edge), BLEED (large display type crossing on purpose),
-    OVERLAP (two different strings covering each other) and TINY (too small to read)."""
+    OVERLAP (two different strings covering each other), TINY (too small to read) and SUBTITLE (inside the
+    band where burned-in subtitles appear, when `subtitles` gives that band)."""
     # text that lies wholly outside the frame (a label the camera has already left) is not on screen at all
     visible = [b for b in boxes if b.get('alpha', 1) >= .3 and b['x1'] > b['x0'] and b['y1'] > b['y0']
                and b['x1'] > 0 and b['y1'] > 0 and b['x0'] < width and b['y0'] < height]
@@ -74,6 +94,9 @@ def analyze_text(boxes, width, height, *, min_size_ratio=.025, bleed_size_ratio=
         if b.get('size', 0) < height * min_size_ratio:
             issues.append({'type': 'TINY', 'text': b['text'], 'size_px': round(b.get('size', 0), 1),
                            'box': [round(b[k]) for k in ('x0', 'y0', 'x1', 'y1')]})
+        if subtitles and b['x0'] < subtitles['x1'] and b['x1'] > subtitles['x0'] \
+                and b['y0'] < subtitles['y1'] and b['y1'] > subtitles['y0']:
+            issues.append({'type': 'SUBTITLE', 'text': b['text'], 'box': [round(b[k]) for k in ('x0', 'y0', 'x1', 'y1')]})
     for i, a in enumerate(visible):
         for b in visible[i + 1:]:
             if a['text'] == b['text']:
@@ -96,7 +119,8 @@ def _mark_issues(png, issues, scale, target):
     except ImportError:
         return None
     import io
-    colors = {'CUT': (230, 40, 40), 'OVERLAP': (240, 140, 0), 'TINY': (40, 120, 230), 'BLEED': (150, 150, 150)}
+    colors = {'CUT': (230, 40, 40), 'OVERLAP': (240, 140, 0), 'TINY': (40, 120, 230), 'BLEED': (150, 150, 150),
+              'SUBTITLE': (200, 40, 200)}
     with Image.open(io.BytesIO(png)) as image:
         marked = image.convert('RGB')
         draw = ImageDraw.Draw(marked)
@@ -144,6 +168,29 @@ def _parse_range(value):
     if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
         raise NTFError('web_render_parameters', f'--range 的结束须晚于开始：{value}')
     return start, end
+
+
+def _parse_ranges(value):
+    """One 'START-END' or a list of them → sorted ranges with overlapping or touching ones merged, or None."""
+    if value is None:
+        return None
+    items = [value] if isinstance(value, str) else list(value)
+    if not items:
+        return None
+    merged = []
+    for start, end in sorted(_parse_range(item) for item in items):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _range_fields(ranges):
+    """Report one range as 'range' (as before) and several as 'ranges'."""
+    if len(ranges) == 1:
+        return {'range': list(ranges[0])}
+    return {'ranges': [list(r) for r in ranges]}
 
 
 def _merge_spans(hits, step):
@@ -323,7 +370,7 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         raise NTFError('web_render_parameters', '--dpr 取 1–3，--subframes 取 1–8，--shutter 取 (0, 1]，--grain 取 0–40。')
     if text_check and not preview_times:
         raise NTFError('web_render_parameters', '--text-check 与 --preview-time 一起使用，检查指定时刻的文字；整段检查用 --text-scan。')
-    time_range = _parse_range(time_range)
+    time_range = _parse_ranges(time_range)
     if text_scan is not None:
         if preview_times:
             raise NTFError('web_render_parameters', '--text-scan 自己按间隔取样，不和 --preview-time 一起用。')
@@ -335,6 +382,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         raise NTFError('web_render_parameters', '局部重渲沿用整片渲染时的颗粒设置，不另加 --grain；要换颗粒时整支渲染。')
     if time_range and text_scan is None:
         _pillow('--range')
+    band = subtitle_band({**project.document.get('output', {}), 'width': settings['width'], 'height': settings['height']},
+                         settings['width'], settings['height']) if text_check or text_scan is not None else None
     session = _Session(project, page, settings, duration, dpr=dpr, text_check=text_check or text_scan is not None)
     job = project.root / 'work' / ('web_' + uuid.uuid4().hex[:12])
     try:
@@ -348,10 +397,10 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         base = {'scene_id': scene_id, 'page': page.relative_to(project.root.resolve()).as_posix(),
                 'duration_seconds': window, 'frames': frames, 'selection_slot': slot, 'browser': session.engine,
                 **{k: settings[k] for k in ('width', 'height', 'fps')}}
-        if time_range and time_range[0] >= window:
+        if time_range and time_range[-1][0] >= window:
             raise NTFError('web_render_parameters', '--range 须落在动画时长之内。', {'duration_seconds': window})
         if text_scan is not None:
-            return _text_scan(project, session, view, job, base, settings, window, text_scan, time_range, dpr)
+            return _text_scan(project, session, view, job, base, settings, window, text_scan, time_range, dpr, band)
         if time_range:
             return _patch(project, session, view, job, base, settings, window, time_range, slot, scene_id,
                           options, subframes, shutter, dpr)
@@ -370,7 +419,7 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
                 target.write_bytes(image)
                 stills.append({'time_seconds': t, 'path': target.relative_to(project.root).as_posix()})
                 if text_check:
-                    issues = analyze_text(boxes, settings['width'], settings['height'])
+                    issues = analyze_text(boxes, settings['width'], settings['height'], subtitles=band)
                     entry = {'time_seconds': t, 'text_boxes': len(boxes), 'issues': issues}
                     if issues:
                         counts = {}
@@ -393,6 +442,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
                       'nondeterministic': sorted(mismatched, key=lambda item: item['time_seconds'])}
             if text_check:
                 result['text_check'] = text_report
+                if band:
+                    result['subtitle_band'] = band
             return result
         fingerprint = _fingerprint(page, {**settings, **options}, window)
         if not force:
@@ -445,20 +496,21 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         session.close()
 
 
-def _text_scan(project, session, view, job, base, settings, window, step, time_range, dpr):
-    """Text check at a fixed interval over the film (or a range); issues at consecutive samples merge into spans.
+def _text_scan(project, session, view, job, base, settings, window, step, time_range, dpr, band=None):
+    """Text check at a fixed interval over the film (or the given ranges); issues at consecutive samples merge into spans.
     A span seen at one sample is usually a camera move passing through; one held over several samples is on screen."""
-    start, end = time_range or (0.0, window)
-    end = min(end, window)
-    times, t = [], start
-    while t < end - 1e-9:
-        times.append(round(t, 3))
-        t += step
+    ranges = [(start, min(end, window)) for start, end in (time_range or [(0.0, window)])]
+    times = []
+    for start, end in ranges:
+        t = start
+        while t < end - 1e-9:
+            times.append(round(t, 3))
+            t += step
     job.mkdir(parents=True)
     hits, open_keys, marked_count = {}, set(), 0
     for t in times:
         boxes = session.evaluate(view, RENDER_AND_COLLECT, t)
-        issues = analyze_text(boxes, settings['width'], settings['height'])
+        issues = analyze_text(boxes, settings['width'], settings['height'], subtitles=band)
         keys = set()
         fresh = []
         for issue in issues:
@@ -482,14 +534,15 @@ def _text_scan(project, session, view, job, base, settings, window, step, time_r
     counts = {}
     for span in spans:
         counts[span['type']] = counts.get(span['type'], 0) + 1
-    return {'status': 'text_scanned', **base, 'step_seconds': step, 'range': [start, end], 'samples': len(times),
-            'spans': spans, 'counts': counts}
+    return {'status': 'text_scanned', **base, 'step_seconds': step, **_range_fields(ranges), 'samples': len(times),
+            'spans': spans, 'counts': counts, **({'subtitle_band': band} if band else {})}
 
 
 def _patch(project, session, view, job, base, settings, window, time_range, slot, scene_id, options, subframes, shutter, dpr):
-    """Re-render only the frames inside time_range and splice them into the video adopted at the slot.
-    Frames outside the range are decoded from that video and encoded again with the new ones; grain the base was
-    rendered with is added to the new frames only, since the decoded ones already carry it."""
+    """Re-render only the frames inside the ranges and splice them into the video adopted at the slot.
+    Frames outside the ranges are decoded from that video and encoded again with the new ones, once for all ranges,
+    so several fixes in one call cost one re-encode; grain the base was rendered with is added to the new frames only,
+    since the decoded ones already carry it."""
     selected = project.state.get('selection', {}).get(slot)
     selected = selected[0] if isinstance(selected, list) and selected else selected
     asset = project.state['assets'].get(selected) if isinstance(selected, str) else None
@@ -510,10 +563,12 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
         raise NTFError('web_patch_base', '局部重渲的 --dpr、--subframes、--shutter 须与那支整片相同，否则补上的这一段与其余画面不一致；按 details.settings 里的 base 重试，要换设置就整支重新渲染。',
                        {'selection_slot': slot, 'settings': mismatched})
     frames = base['frames']
-    first = max(0, math.ceil(time_range[0] * fps - 1e-8))
-    last = min(frames, math.ceil(min(time_range[1], window) * fps - 1e-8))
+    spans = [(max(0, math.ceil(start * fps - 1e-8)), min(frames, math.ceil(min(end, window) * fps - 1e-8)))
+             for start, end in time_range]
+    spans = [(first, last) for first, last in spans if last > first]
     grain = asset['source'].get('grain', 0)
-    filters = ['-vf', f"noise=alls={grain:g}:allf=t:enable='between(n,{first},{last - 1})'"] if grain and last > first else []
+    enable = '+'.join(f'between(n,{first},{last - 1})' for first, last in spans)
+    filters = ['-vf', f"noise=alls={grain:g}:allf=t:enable='{enable}'"] if grain and spans else []
     size = (settings['width'], settings['height'])
     frame_bytes = size[0] * size[1] * 3
     job.mkdir(parents=True)
@@ -530,7 +585,7 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
             old = _read_exact(decoder.stdout, frame_bytes)
             if len(old) != frame_bytes:
                 raise NTFError('web_patch_base', '已采用的整片帧数不够，无法局部替换；整支重新渲染。', {'frame': index})
-            if first <= index < last:
+            if any(first <= index < last for first, last in spans):
                 t = index / fps
                 samples = [min(max(0.0, t + ((k + .5) / subframes - .5) * shutter / fps), window - 1e-6)
                            for k in range(subframes)] if subframes > 1 else [t]
@@ -555,9 +610,10 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial_file.replace(destination)
     registered = project.register_file(destination, 'video', {'type': 'web', 'scene_id': scene_id, 'page': base['page'],
-                                                              'patch_of': asset['id'], 'range': list(time_range),
+                                                              'patch_of': asset['id'], **_range_fields(time_range),
                                                               **{key: options[key] for key in PATCH_SETTINGS},
                                                               **({'grain': grain} if grain else {})}, slot)
-    atomic_json(job / 'render.json', {**base, 'asset_id': registered['id'], 'patch_of': asset['id'], 'range': list(time_range)})
-    return {'status': 'patched', **base, **options, 'range': list(time_range), 'frames_rendered': last - first,
+    atomic_json(job / 'render.json', {**base, 'asset_id': registered['id'], 'patch_of': asset['id'], **_range_fields(time_range)})
+    return {'status': 'patched', **base, **options, **_range_fields(time_range),
+            'frames_rendered': sum(last - first for first, last in spans),
             'base_asset_id': asset['id'], 'asset_id': registered['id'], 'path': registered['path']}

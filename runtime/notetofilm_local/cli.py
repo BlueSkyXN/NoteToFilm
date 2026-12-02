@@ -146,8 +146,8 @@ def parser():
     web.add_argument('--grain', type=float, default=0, help='编码时叠加的颗粒强度 0–40')
     web.add_argument('--text-check', action='store_true', help='预览时检查文字出界、重叠和过小')
     web.add_argument('--text-scan', type=float, metavar='SECONDS', help='按间隔对整片（或 --range）做文字检查，连续时刻并成区间')
-    web.add_argument('--range', dest='time_range', metavar='START-END',
-                     help='配 --text-scan 时只扫这一段；单独用时只重渲这一段，拼回当前采用的整片')
+    web.add_argument('--range', dest='time_range', metavar='START-END', action='append',
+                     help='配 --text-scan 时只扫这一段；单独用时只重渲这一段，拼回当前采用的整片；可重复，几段一次完成')
     score = commands.add_parser('score', help='运行配乐脚本，合成原创配乐与音效并登记为项目音频')
     score.add_argument('project')
     score.add_argument('--file', required=True, help='项目内的 .py 配乐脚本，定义 DUR 与 score(S)')
