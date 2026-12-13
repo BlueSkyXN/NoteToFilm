@@ -26,18 +26,45 @@
     P.fillText = function (...a) { rec.apply(this, a); return o.fillText.apply(this, a); };
     P.strokeText = function (...a) { rec.apply(this, a); return o.strokeText.apply(this, a); };
     P.drawImage = function (src, ...a) {
+      const result = o.drawImage.call(this, src, ...a);
       const from = isCanvas(src) && boxes.get(src);
       if (from && from.length && src.width && src.height) {
         let sx = 0, sy = 0, sw = src.width, sh = src.height, dx, dy, dw, dh;
         if (a.length === 2) { [dx, dy] = a; dw = sw; dh = sh; } else if (a.length === 4) [dx, dy, dw, dh] = a; else [sx, sy, sw, sh, dx, dy, dw, dh] = a;
+        if (!sw || !sh || !dw || !dh) return result;
+        // drawImage 的负尺寸向相反方向扩展矩形，像素顺序不翻转。
+        if (sw < 0) { sx += sw; sw = -sw; }
+        if (sh < 0) { sy += sh; sh = -sh; }
+        if (dw < 0) { dx += dw; dw = -dw; }
+        if (dh < 0) { dy += dh; dh = -dh; }
         const M = this.getTransform(), kx = dw / sw, ky = dh / sh;
-        const map = ([x, y]) => { const u = dx + (x - sx) * kx, v = dy + (y - sy) * ky; return [M.a * u + M.c * v + M.e, M.b * u + M.d * v + M.f]; };
+        const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(src.width, sx + sw), y1 = Math.min(src.height, sy + sh);
+        if (x1 <= x0 || y1 <= y0) return result;
+        const map = ([x, y]) => {
+          const u = dx + (Math.min(x1, Math.max(x0, x)) - sx) * kx;
+          const v = dy + (Math.min(y1, Math.max(y0, y)) - sy) * ky;
+          return [M.a * u + M.c * v + M.e, M.b * u + M.d * v + M.f];
+        };
         const sc = Math.sqrt(Math.abs((M.a * M.d - M.b * M.c) * kx * ky));
-        const cropped = a.length === 8 && (sx > 0 || sy > 0 || sw < src.width || sh < src.height);
         const dst = list(this.canvas);
-        for (const bx of from) dst.push({ q: bx.q.map(map), text: bx.text, clip: bx.clip || !!this.__clip || cropped, size: bx.size * sc, alpha: bx.alpha * this.globalAlpha });
+        // 自绘时源和目标共用数组。仅读取调用前的文字，重复贴回同一位置时不累积相同的框。
+        const key = b => JSON.stringify([b.text, b.q, b.size, b.alpha, b.clip]);
+        const seen = dst === from ? new Set(from.map(key)) : null;
+        for (let i = 0, count = from.length; i < count; i++) {
+          const bx = from[i], q = bx.q;
+          if (q.every(([x]) => x <= x0) || q.every(([x]) => x >= x1) ||
+              q.every(([, y]) => y <= y0) || q.every(([, y]) => y >= y1)) continue;
+          const cropped = q.some(([x, y]) => x < x0 || x > x1 || y < y0 || y > y1);
+          const copy = { q: q.map(map), text: bx.text, clip: bx.clip || !!this.__clip || cropped, size: bx.size * sc, alpha: bx.alpha * this.globalAlpha };
+          if (seen) {
+            const id = key(copy);
+            if (seen.has(id)) continue;
+            seen.add(id);
+          }
+          dst.push(copy);
+        }
       }
-      return o.drawImage.call(this, src, ...a);
+      return result;
     };
     // painting over the whole canvas with an opaque operation forgets the text that was on it (reused buffers)
     const wipes = function (x, y, w, h, kind) {

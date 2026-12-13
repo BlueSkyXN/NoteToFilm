@@ -45,6 +45,8 @@ PYTHONPATH=runtime:tests/cli .venv/bin/python -m unittest test_company_protocols
 | 真实模型通道 | 需要网络与私有连接，会产生费用，须事先获得授权；结果记入路由的 `capabilities.evidence` |
 | 画面与叙事质量 | 用真实小样生成联系表（`ntf sheet`）查看 |
 
+安装 `web` 和 `render` 并准备好浏览器后，运行 `.venv/bin/python tests/cli/check_canvas_text.py`，验证同一画布复制、离屏画布裁切和缩小文字的检查结果。此项会启动真实浏览器，独立于 `check_cli.py`。
+
 手动验证 `web-render`（在仓库根目录执行，临时制作项目建在仓库外）：
 
 ```bash

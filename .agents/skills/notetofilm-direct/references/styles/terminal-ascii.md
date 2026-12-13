@@ -71,7 +71,7 @@ JetBrains Mono、IBM Plex Mono、Fira Code、Space Mono（OFL）。全片只用�
 | 拉远，一个终端变成许多终端的阵列 | 规模、并行 | agent、分布式 |
 
 ## 声音
-键盘声（`click` 或底层 `noise` 做的短敲击，音高随序号变、种子固定）、回车声、低沉的持续音、少量 `blip`。无口播时用 `ntf score`：无拍（打字的节奏就是节奏）或机械的八分、十六分音符低音脉冲；一个和弦、持续低音；拟音主导，底下铺 `ambience(kind='room')`。删除一行用 `glitch` 加下行 `blip`。
+键盘声（`click` 或底层 `noise` 做的短敲击，音高随序号变、种子固定）、回车声、低沉的持续音、少量 `blip`。无口播时用 `ntf score`：无拍（打字的节奏就是节奏）或机械的八分、十六分音符低音脉冲；一个和弦、持续低音；拟音主导，底下铺 `S.ambience(S.duration, kind='room')`。删除一行用 `glitch` 加下行 `blip`。
 
 ## 原生手法
 - 一行命令运行后，字符图形从输出里生长出来：适合「一条命令完成一件事」。
