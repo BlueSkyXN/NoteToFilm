@@ -19,6 +19,27 @@ spec.loader.exec_module(sync_module)
 
 
 class SkillLayoutTests(unittest.TestCase):
+    def test_style_index_lists_each_recipe_once_with_character_guidance(self):
+        styles = ROOT / '.agents/skills/notetofilm-direct/references/styles'
+        index = (styles / 'INDEX.md').read_text(encoding='utf-8')
+        table = index.split('## 目录\n', 1)[1].strip().split('\n\n', 1)[0]
+        header, _, *rows = table.splitlines()
+        columns = [cell.strip() for cell in header.strip('|').split('|')]
+        recipes = []
+        for row in rows:
+            with self.subTest(row=row):
+                cells = [cell.strip() for cell in row.strip('|').split('|')]
+                self.assertEqual(len(cells), len(columns))
+                entry = dict(zip(columns, cells))
+                link = re.fullmatch(r'\[[^\]]+\]\(([^)]+\.md)\)', entry['文件'])
+                self.assertIsNotNone(link)
+                recipes.append(link.group(1))
+                self.assertTrue(entry['人物'])
+                self.assertTrue(entry['主要制作方式'])
+        expected = [path.name for path in styles.glob('*.md') if path.name != 'INDEX.md']
+        self.assertTrue(expected)
+        self.assertCountEqual(recipes, expected)
+
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow required to decode shot studies')
     def test_linked_shot_studies_play_as_animations(self):
         from PIL import Image, ImageChops
