@@ -85,6 +85,52 @@ def run_checked(args: list[str], label: str) -> str:
     return completed.stdout.strip()
 
 
+def same_command(command: Path, shortcut: Path) -> bool:
+    if shortcut == command:
+        return True
+    if shortcut.is_symlink():
+        # 升级过程中目标可能暂时移走，按直接指向的路径识别自己的链接。
+        return os.name != "nt" and Path(os.path.abspath(shortcut.parent / os.readlink(shortcut))) == command
+    return (os.name == "nt" and shortcut.is_file() and command.is_file()
+            and shortcut.stat().st_size == command.stat().st_size and shortcut.read_bytes() == command.read_bytes())
+
+
+def command_paths(runtime_dir: Path, bin_dir: Path | None, skills_dir: Path | None) -> tuple[Path, Path | None]:
+    command = runtime_dir / "bin" / ("ntf.cmd" if os.name == "nt" else "ntf")
+    if bin_dir is None:
+        return command, None
+    shortcut = bin_dir.resolve() / command.name
+    if shortcut != command and any(root and shortcut.is_relative_to(root) for root in (SOURCE_ROOT, runtime_dir, skills_dir)):
+        raise InstallError("--bin-dir 请选源码、运行环境和技能目录之外的命令目录。")
+    if shortcut.parent.exists() and not shortcut.parent.is_dir():
+        raise InstallError(f"--bin-dir 需要目录，请检查 {shortcut.parent}。")
+    if os.path.lexists(shortcut) and not same_command(command, shortcut):
+        raise InstallError(f"命令已被占用，未覆盖 {shortcut}。请换一个 --bin-dir 或省略此选项后使用 ntf_command。")
+    return command, shortcut
+
+
+def expose_command(command: Path, shortcut: Path | None) -> None:
+    if shortcut is None:
+        return
+    if not command.is_file():
+        raise InstallError(f"找不到 {command}，请用 --upgrade 完整升级运行环境。")
+    if same_command(command, shortcut):
+        return
+    shortcut.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        # Windows 的普通用户可能没有创建符号链接的权限。
+        payload = command.read_bytes()
+        stream = shortcut.open("xb")
+        try:
+            with stream:
+                stream.write(payload)
+        except BaseException:
+            shortcut.unlink(missing_ok=True)
+            raise
+    else:
+        shortcut.symlink_to(command)
+
+
 def write_runtime_reference(skill: Path, command: Path, python: Path, locations: dict[str, str], version: str) -> None:
     source = (SOURCE_ROOT / "shared/runtime.md").read_text(encoding="utf-8")
     data = {
@@ -112,7 +158,7 @@ def write_metadata(directory: Path, version: str, extras: dict) -> None:
     (directory/'RECORD').write_text('',encoding='utf-8')
 
 
-def update_runtime_code(runtime_dir: Path) -> dict:
+def update_runtime_code(runtime_dir: Path, command: Path, shortcut: Path | None) -> dict:
     """Replace owned CLI code and package metadata while preserving its interpreter and dependencies."""
     if runtime_dir == SOURCE_ROOT or runtime_dir in SOURCE_ROOT.parents or SOURCE_ROOT in runtime_dir.parents:
         raise InstallError('Runtime update target must be separate from the plugin source.')
@@ -166,6 +212,11 @@ def update_runtime_code(runtime_dir: Path) -> dict:
             json_write(marker,updated)
             backup.parent.mkdir(exist_ok=True)
             old.rename(backup)
+            try:
+                expose_command(command, shortcut)
+            except BaseException:
+                backup.rename(old)
+                raise
         except BaseException:
             for target in reversed(installed_new):
                 if target.exists(): shutil.rmtree(target)
@@ -190,11 +241,16 @@ def selected_dependencies(extras: dict, *, with_audio: bool, with_render: bool, 
 
 def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_audio: bool,
             with_render: bool = False, with_web: bool = False, runtime_only: bool = False,
-            code_only: bool = False) -> dict:
+            code_only: bool = False, bin_dir: Path | None = None) -> dict:
+    command, shortcut = command_paths(runtime_dir, bin_dir, skills_dir)
+    python = runtime_dir / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    entry = {"python_module_argv": [str(python), "-I", "-m", "notetofilm_local"]}
+    if shortcut is not None:
+        entry["bin_command"] = str(shortcut)
     if code_only:
         if not upgrade or not runtime_only or skills_dir is not None or with_audio or with_render or with_web:
             raise InstallError('Use --code-only with --runtime-only --upgrade, without skills-dir or dependency installation flags.')
-        return update_runtime_code(runtime_dir)
+        return {**update_runtime_code(runtime_dir, command, shortcut), **entry}
     if sys.version_info < (3, 11):
         raise InstallError("Python 3.11 or later is required")
     if not runtime_only and skills_dir is None:
@@ -246,7 +302,6 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         created.append(runtime_dir)
         env_dir = runtime_dir / "venv"
         venv.EnvBuilder(with_pip=bool(dependencies), symlinks=os.name != "nt").create(env_dir)
-        python = env_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         purelib = Path(run_checked([str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], "Reading the isolated Python environment"))
         if not purelib.is_relative_to(runtime_dir):
             raise InstallError("The selected Python environment did not resolve inside the runtime directory")
@@ -256,13 +311,10 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         info_dir = purelib / f"notetofilm_local-{version}.dist-info"
         write_metadata(info_dir,version,extras)
 
-        bin_dir = runtime_dir / "bin"
-        bin_dir.mkdir()
+        command.parent.mkdir()
         if os.name == "nt":
-            command = bin_dir / "ntf.cmd"
             command.write_text(f'@"{python}" -I -m notetofilm_local %*\r\n', encoding="utf-8")
         else:
-            command = bin_dir / "ntf"
             command.write_text(f'#!/bin/sh\nexec {shlex.quote(str(python))} -I -m notetofilm_local "$@"\n', encoding="utf-8")
             command.chmod(0o755)
         if dependencies:
@@ -284,6 +336,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
                    "runtime_only": runtime_only})
         # This checks the installed code, not the source checkout.
         run_checked([str(python), "-I", "-m", "notetofilm_local", "--help"], "Starting the installed runtime")
+        expose_command(command, shortcut)
     except Exception:
         for target in reversed(created):
             if target.exists():
@@ -294,7 +347,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         raise
     for _target, backup in backups:
         shutil.rmtree(backup)
-    return {"status": "installed", **record, "skills_dir": str(skills_dir) if skills_dir else None,
+    return {"status": "installed", **record, **entry, "skills_dir": str(skills_dir) if skills_dir else None,
             "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
             "client_registration": "none" if runtime_only else "skills_directory_only"}
 
@@ -303,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skills-dir", help="Explicit skill discovery directory; unrelated entries are preserved")
     parser.add_argument("--runtime-dir", required=True, help="Separate directory for this plugin's isolated Python environment")
+    parser.add_argument("--bin-dir", help="在指定目录创建 ntf 快捷入口，选 PATH 中的目录可直接运行。保留已有的其他命令。")
     parser.add_argument("--with-audio", action="store_true", help="Install Edge TTS in the isolated environment (requires package-source access)")
     parser.add_argument("--with-render", action="store_true", help="Install Pillow for captions and timed text")
     parser.add_argument("--with-web", action="store_true",
@@ -315,7 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = install(absolute_path(args.skills_dir) if args.skills_dir else None, absolute_path(args.runtime_dir),
                          upgrade=args.upgrade, with_audio=args.with_audio, with_render=args.with_render,
-                         with_web=args.with_web, runtime_only=args.runtime_only, code_only=args.code_only)
+                         with_web=args.with_web, runtime_only=args.runtime_only, code_only=args.code_only,
+                         bin_dir=absolute_path(args.bin_dir) if args.bin_dir else None)
     except (InstallError, OSError, ValueError) as exc:
         print(json.dumps({"status": "error", "code": "installation_failed", "message": str(exc)}, ensure_ascii=False))
         return 1

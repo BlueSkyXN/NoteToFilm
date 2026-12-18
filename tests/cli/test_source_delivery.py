@@ -61,6 +61,7 @@ class SourceDeliveryTests(unittest.TestCase):
                 sys.executable, source / 'scripts/install.py',
                 '--skills-dir', self.directory / 'installed skills',
                 '--runtime-dir', self.directory / 'installed runtime',
+                '--bin-dir', self.directory / 'user bin',
             ))
             command = installed['ntf_command']
             self.assertEqual(len(installed['skills']), 7)
@@ -79,6 +80,14 @@ class SourceDeliveryTests(unittest.TestCase):
             version = self.execute(command, '--version').strip()
             self.assertEqual(version, f"NoteToFilm CLI {installed['version']}")
             information = json.loads(self.execute(command, 'install-info'))
+            shortcut = Path(installed['bin_command'])
+            self.assertEqual(shortcut, self.directory / 'user bin' / 'ntf')
+            self.assertTrue(shortcut.samefile(command))
+            self.assertEqual(json.loads(self.execute(*installed['python_module_argv'], 'install-info')), information)
+            environment = dict(os.environ, PATH=str(shortcut.parent) + os.pathsep + os.environ['PATH'])
+            from_path = subprocess.run(['ntf', 'install-info'], env=environment, cwd=self.directory,
+                                       check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(from_path.stdout), information)
             self.assertTrue(Path(information['package']).is_relative_to(Path(installed['runtime_dir'])))
             self.assertIsNone(information['edge_tts'])
             for name in installed['skills']:
@@ -86,6 +95,7 @@ class SourceDeliveryTests(unittest.TestCase):
                 text = (skill / 'references/runtime.md').read_text()
                 locator = json.loads(re.search(r'```json\n(.*?)\n```', text, re.DOTALL).group(1))
                 self.assertEqual(locator['ntf_command'], command)
+                self.assertEqual(locator['python_module_argv'], installed['python_module_argv'])
                 self.assertEqual(set(locator['skill_locations']), set(installed['skills']))
                 self.assertTrue(all((Path(path) / 'SKILL.md').is_file()
                                     for path in locator['skill_locations'].values()))

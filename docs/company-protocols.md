@@ -59,7 +59,7 @@ Bearer 的默认前缀为 `Bearer `，可显式配置 `prefix`；header 默认�
 
 密钥取认证（`auth.env`、`header_envs`）引用的环境变量；连接声明 `codex_provider` 时，令牌取 Codex 配置里的 `experimental_bearer_token` 或 `env_key` 指向的环境变量，令牌不保存。
 
-环境变量没有设置时，命令启动时读取 `.env`（每行 `NAME=value`，不覆盖已有的环境变量）。设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读源码根目录的 `.env`。后者只有从源码或仓库内构建的 `dist/ntf` 运行时才有，安装器装出的入口只读当前目录。先读到的文件优先：当前目录有 `.env` 时，其中的同名变量盖过源码根目录的。
+环境变量没有设置时，命令启动时读取 `.env`（每行 `NAME=value`，不覆盖已有的环境变量）。设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读源码根目录的 `.env`。后者只有从源码、可编辑安装或仓库内构建的 `dist/ntf` 运行时才有，安装器装出的入口只读当前目录。先读到的文件优先：当前目录有 `.env` 时，其中的同名变量盖过源码根目录的。
 
 `ntf routes` 的 `connection_source` 为 `configured`、`environment`、`codex:<名称>`，取不到地址时为 `missing`，路由无法解析时为 `unavailable`（附 `error_code`）；`credential` 为 `environment`、`codex`、`not_required` 或 `missing`；`env_files` 列出实际读取的 `.env`。
 

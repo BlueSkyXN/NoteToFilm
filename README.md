@@ -6,28 +6,58 @@ NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个
 
 CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.10.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
-## 从仓库运行
+## 开始使用 ntf
 
-需要 Python 3.11+，媒体处理需要 FFmpeg 和 ffprobe。已有包含所需依赖的 Python 环境可以直接复用：
+已有可用的命令时，在制作项目所在的目录运行。`install-info` 中的 `package` 和 `python` 可以确认当前使用的代码与解释器。
 
 ```bash
-python3 scripts/ntf.py --help
-python3 scripts/ntf.py install-info
+ntf --version
+ntf install-info
+ntf --help
 ```
 
-如需建立专用开发环境：
+使用 Python 3.11 或更高版本。处理媒体还需要 FFmpeg 和 ffprobe。按使用场景选择一种安装方式。
+
+| 使用场景 | 怎样安装 |
+|---|---|
+| 日常制作，配合 Agent | 从源码包[安装 CLI 与七个 Skill](#安装到其他客户端)，安装后可移走源码 |
+| 只要命令 | 使用下面的基础安装，或在自己的 Python 环境里安装发行版 wheel |
+| 修改源码并立即试用 | 在对应工作树里做[可编辑安装](#从仓库运行)，每个工作树使用独立环境 |
+
+### 只安装命令
+
+在解压后的源码包根目录执行。下面的 macOS / Linux 示例假设 `$HOME/.local/bin` 在 `PATH` 中。安装器只在指定位置创建入口，保留其他同名命令，不改 Shell 配置。
+
+```bash
+python3 scripts/install.py --runtime-only \
+  --runtime-dir "$HOME/.local/share/notetofilm" \
+  --bin-dir "$HOME/.local/bin"
+ntf --version
+```
+
+若目录不在 `PATH` 中，可直接运行安装结果里的 `ntf_command`。`--bin-dir` 可省略。Windows 的命令入口为 `ntf.cmd`。同一环境中也可通过 Python 调用，例如上面的独立安装可运行以下命令。
+
+```bash
+"$HOME/.local/share/notetofilm/venv/bin/python" -I -m notetofilm_local --version
+```
+
+基础安装无需下载第三方 Python 依赖。按需加 `--with-audio` 配音、`--with-render` 制作联系表和渲染图文，或 `--with-web` 渲染网页动画。功能和依赖见[安装到其他客户端](#安装到其他客户端)。
+
+## 从仓库运行
+
+在准备开发的仓库或工作树根目录执行。若已建好环境，跳过第一行。激活后，命令和 Python 模块都使用这个工作树的代码。
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[audio,render]'
-.venv/bin/python scripts/ntf.py install-info --require-audio --require-render
+. .venv/bin/activate
+python -m pip install -e '.[audio,render]'
+ntf install-info --require-audio --require-render
+python -m notetofilm_local --version
 ```
 
-`audio` 提供 Edge TTS；`render` 提供 Pillow，用于图层动效和文字渲染；`web` 提供 Playwright，用于 `ntf web-render` 逐帧渲染代码动画，浏览器用本机 Chrome，或用同一个 Python 执行 `-m playwright install chromium`。JSON／TOML 配置使用标准库；读取 YAML 时增加 `yaml` 可选依赖。基础命令不要求安装 Web 的 FastAPI、Uvicorn 或 Hugging Face 客户端。
+可编辑安装会跟随该目录的源码变化。切换工作树后请切换环境，或直接用该工作树的 `.venv/bin/ntf`。不安装包时仍可用 `python3 scripts/ntf.py --help`，离开仓库则传入脚本的绝对路径。详见[开发环境与工作树](docs/development.md#准备环境)。
 
-离开仓库执行时传入 `scripts/ntf.py` 的绝对路径。后文 `ntf` 表示这一源码入口或安装器返回的命令。
-
-`scripts/build_binary.py` 可以在本机打一个不需要 Python 的 `dist/ntf`，它不含网页动画渲染，也不随发版提供；源码更新后不会自动跟上。日常使用源码入口或安装器。
+`scripts/build_binary.py` 可生成自带 Python 的本机程序，不含网页动画渲染。使用时保留整个 `dist/ntf-runtime/` 目录，源码更新后重新构建。常规发行包无需分发这套运行库。
 
 ## 先合成一条离线样片
 
@@ -35,7 +65,7 @@ python3 -m venv .venv
 
 ```bash
 python3 examples/create_media_fixture.py --output /path/to/new-demo --render
-python3 scripts/ntf.py inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --expect-height 360 --expect-fps 15 --expect-duration 4.6 --expect-audio yes
+ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --expect-height 360 --expect-fps 15 --expect-duration 4.6 --expect-audio yes
 ```
 
 输出约 4.6 秒的 H.264／AAC 视频，包含图片与视频混排、裁剪、末帧延长、旁挂字幕和四种声音策略。素材来自程序生成的图案和测试音，整个示例不调用模型或配音服务。每次选择新目录；字幕烧录与详细输出见 [离线媒体示例](examples/MEDIA_FIXTURE.md)。
@@ -66,12 +96,27 @@ python3 scripts/ntf.py inspect /path/to/new-demo/output/video.mp4 --decode --exp
 python3 scripts/install.py \
   --skills-dir /path/to/client/skills \
   --runtime-dir /path/to/notetofilm-runtime \
+  --bin-dir "$HOME/.local/bin" \
   --with-audio --with-render --with-web
 ```
 
-安装器为 CLI 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 开头记录实际命令与同套件技能的位置。使用输出的 `ntf_command` 运行；安装后源码可移走。客户端按自身要求重新加载技能。
+安装器为 CLI 建立独立 Python 环境，复制七个 Skill，并在每个 Skill 的 `references/runtime.md` 开头记录配套入口。客户端按自身要求重新加载技能。安装后源码可移走。
 
-省略这几个选项时，基础安装不下载依赖，仍可处理现有媒体；联网配音、图层动效及 Pillow 文字处理、代码动画渲染分别需要 `--with-audio`、`--with-render`、`--with-web`；代码动画的子帧模糊（`--subframes`）和局部重渲（`--range`）还要 `--with-render`。`--with-web` 只装 Playwright，浏览器用本机 Chrome；没有 Chrome 时用安装目录里的 Python 执行 `-m playwright install chromium`。装好后用 `ntf install-info --require-audio --require-render --require-web` 检查。只安装命令时改用 `--runtime-only`，省略 `--skills-dir`。
+| 安装结果 | 用途 |
+|---|---|
+| `ntf_command` | 运行环境中命令的绝对路径，供 Skill 和自动化固定版本来源 |
+| `bin_command` | 传入 `--bin-dir` 时创建或复用的快捷入口。遇到其他同名命令时换目录或省略这个选项 |
+| `python_module_argv` | 同一环境的 Python 模块调用参数。脚本可在该数组后追加子命令和参数，再交给 `subprocess.run` |
+
+按需选择依赖，省略所有 `--with-*` 选项仍能处理已有媒体。使用 wheel 或可编辑安装时，方括号内是对应的 Python extra。
+
+| 需要的功能 | 安装器选项 | Python extra |
+|---|---|---|
+| Edge TTS 联网配音 | `--with-audio` | `[audio]` |
+| JPEG 联系表、图层动效和 Pillow 文字处理 | `--with-render` | `[render]` |
+| 网页动画逐帧渲染 | `--with-web` | `[web]` |
+
+`--with-web` 安装 Playwright。可使用本机 Chrome，缺少浏览器时用对应环境的 Python 执行 `-m playwright install chromium`。子帧模糊和局部重渲另需 `render`。JSON 和 TOML 使用标准库，YAML 配置需要 `[yaml]`。安装后按需用 `ntf install-info --require-audio --require-render --require-web` 检查。
 
 相同路径更新整套工具与技能时增加 `--upgrade`，只替换属于本安装器的目录。已有 runtime-only 安装可使用 `--runtime-only --upgrade --code-only` 只更新代码，复用解释器和依赖；启动检查失败时恢复旧包。
 
@@ -86,7 +131,7 @@ ntf routes --config /path/to/routes.json
 
 密钥不写进路由配置和 Skill。地址与密钥按下面的顺序取得：
 
-1. 环境变量（如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`），优先级最高。没有设置时，命令启动时读取 `.env`（每行 `NAME=value`）：设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读仓库根目录的 `.env`（已被 git 忽略；只有从源码或仓库内构建的 `dist/ntf` 运行时才会读到）。
+1. 环境变量（如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`），优先级最高。没有设置时，命令启动时读取 `.env`（每行 `NAME=value`）：设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读仓库根目录的 `.env`（已被 git 忽略；只有从源码、可编辑安装或仓库内构建的 `dist/ntf` 运行时才会读到）。
 2. 路由连接写 `"codex_provider": "selected"` 时，每次请求即时读取 Codex 配置中当前 provider 的 `base_url` 与令牌；也可写具体 provider 名称。`configs/cpa-uniapi.example.json` 的生图连接按此方式与 Codex 共用。
 
 用安装器装出的 `ntf` 只读当前工作目录的 `.env`：把它放在运行命令的目录，或用 `NTF_ENV_FILE` 指定文件。路由配置里直接写了 `base_url` 时，地址以它为准，高于环境变量和 Codex 配置。

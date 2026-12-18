@@ -27,6 +27,11 @@ NAME = 'ntf'
 FINGERPRINT_SOURCES = ('synth.py', 'motion.py', 'motion_render.py')
 
 
+def runtime_size(runtime: Path) -> int:
+    """统计目录中普通文件的逻辑字节数，避免重复计算符号链接引用的库。"""
+    return sum(p.stat().st_size for p in runtime.rglob('*') if not p.is_symlink() and p.is_file())
+
+
 def build(dist):
     if importlib.util.find_spec('PyInstaller') is None:
         raise SystemExit("当前 Python 没有 PyInstaller；在含运行依赖的环境执行 pip install -e '.[audio,render,build]'。")
@@ -63,7 +68,7 @@ def build(dist):
         bundled = Path(info['package']) / filename
         if not bundled.is_file() or bundled.read_bytes() != (source_package / filename).read_bytes():
             raise SystemExit(f'请检查 PyInstaller 的 --add-data 配置，产物中需要包含与源码一致的 {filename}。')
-    size = sum(path.stat().st_size for path in runtime.rglob('*') if path.is_file())
+    size = runtime_size(runtime)
     return {'command': str(entry), 'runtime_dir': str(runtime), 'size_bytes': size, 'version': version,
             'included_extras': included, 'ffmpeg': info.get('ffmpeg'), 'edge_tts': info.get('edge_tts'),
             'text_rendering': info.get('text_rendering')}

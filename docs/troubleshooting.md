@@ -6,6 +6,10 @@
 
 ## 安装与依赖
 
+找不到 `ntf` 时，先看安装器返回的 `ntf_command` 能否运行。可以运行时，检查 `bin_command` 所在目录是否在当前终端的 `PATH` 中。若省略了 `--bin-dir`，直接使用 `ntf_command` 即可。可编辑安装则激活对应的虚拟环境。
+
+显示了意外的版本或缺少子命令时，用 `command -v ntf`（Windows 用 `where.exe ntf`）查看命令位置，再核对 `ntf install-info` 的 `package` 和 `python`。如果是其他工作树或旧安装，改用目标环境的绝对路径。安装器遇到不同的同名命令会停止，`--upgrade` 不覆盖它。
+
 | code | 原因 | 处理 |
 |---|---|---|
 | `audio_dependency_missing` | 没装 Edge TTS | 安装 `audio` extra，或安装器加 `--with-audio` |

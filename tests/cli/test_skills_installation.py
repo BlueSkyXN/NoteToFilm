@@ -147,10 +147,82 @@ class SkillsInstallationTests(unittest.TestCase):
         self.assertEqual(info['skills'],[])
         self.assertIsNone(info['skills_dir'])
         self.assertEqual(info['client_registration'],'none')
+        self.assertNotIn('bin_command', info)
         shutil.rmtree(source)
         result = subprocess.run([info['ntf_command'],'install-info'],cwd=self.tmp_path,capture_output=True,text=True)
         self.assertEqual(result.returncode,0)
         self.assertTrue(json.loads(result.stdout)['fixture'])
+
+    def test_bin_dir_rejects_collisions_before_mutating_installation(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "new installation"
+        folder = self.tmp_path / "commands"
+        folder.mkdir()
+        command = folder / ("ntf.cmd" if os.name == "nt" else "ntf")
+        command.write_text("unrelated")
+        for flags in ((), ("--upgrade",)):
+            result = run_install(source, base, "--bin-dir", str(folder), *flags)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("--bin-dir", json.loads(result.stdout)["message"])
+            self.assertEqual(command.read_text(), "unrelated")
+            self.assertFalse(base.exists())
+        if os.name != "nt":
+            command.unlink()
+            command.symlink_to("missing-other-command")
+            result = run_install(source, base, "--bin-dir", str(folder))
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(os.readlink(command), "missing-other-command")
+            self.assertFalse(base.exists())
+
+    def test_shortcut_upgrade_preserves_other_commands(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "NTF installation"
+        folder = self.tmp_path / "user bin"
+        flags = ("--bin-dir", str(folder))
+        first = run_install(source, base, *flags)
+        self.assertEqual(first.returncode, 0, first.stdout)
+        command = Path(json.loads(first.stdout)["bin_command"])
+        self.assertTrue(command.is_file())
+        other = folder / "another"
+        other.write_text("preserve")
+        for options in (flags, ()):
+            result = run_install(source, base, "--upgrade", *options)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(other.read_text(), "preserve")
+            self.assertTrue(command.is_file())
+            if os.name != "nt":
+                self.assertTrue(command.samefile(json.loads(result.stdout)["ntf_command"]))
+
+    def test_bin_dir_must_be_separate_from_managed_files(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "destination"
+        for folder in (source / "commands", base / "skills", base / "runtime" / "venv" / "bin"):
+            result = run_install(source, base, "--bin-dir", str(folder))
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertFalse(folder.exists())
+            self.assertFalse(base.exists())
+
+    def test_failed_shortcut_creation_restores_both_upgrade_modes(self):
+        source = fixture_source(self.tmp_path)
+        runtime = self.tmp_path / "old runtime"
+        args = [sys.executable, str(source / "scripts/install.py"), "--runtime-only", "--runtime-dir", str(runtime)]
+        installed = json.loads(subprocess.check_output(args))
+        marker = runtime / "installation.json"
+        saved = marker.read_bytes()
+        original = subprocess.check_output([*installed["python_module_argv"], "install-info"])
+        code = source / "runtime/notetofilm_local/cli.py"
+        code.write_text(code.read_text().replace('"fixture": True', '"fixture": True, "revision": 2'))
+        blocked = self.tmp_path / "not a directory"
+        blocked.write_text("existing file")
+        for mode in ([], ["--code-only"]):
+            with self.subTest(mode=mode):
+                result = subprocess.run([*args, "--upgrade", *mode, "--bin-dir", str(blocked / "bin")],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(json.loads(result.stdout)["code"], "installation_failed")
+                self.assertEqual(marker.read_bytes(), saved)
+                self.assertEqual(subprocess.check_output([*installed["python_module_argv"], "install-info"]), original)
+                self.assertEqual(blocked.read_text(), "existing file")
 
 
     @unittest.skipIf(os.name == "nt", "This subprocess proof covers POSIX launchers")
@@ -212,6 +284,17 @@ class SkillsInstallationTests(unittest.TestCase):
                 self.assertEqual(archive.read_bytes(), external.read_bytes())
                 self.assertNotIn(archive, package.included_files(source))
 
+    @unittest.skipIf(os.name == "nt", "POSIX bundle links")
+    def test_binary_size_counts_embedded_library_only_once(self):
+        bundle = self.tmp_path / "runtime"
+        lib = bundle / "framework" / "Python"
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes(b"embedded runtime")
+        (bundle / "Python").symlink_to("framework/Python")
+        (bundle / "library").symlink_to("framework", target_is_directory=True)
+        (bundle / "ntf").write_bytes(b"cli")
+        self.assertEqual(load_script("build_binary").runtime_size(bundle), len(b"embedded runtimecli"))
+
     def test_real_package_documents_link_only_to_packaged_files(self):
         output = self.tmp_path / "real.zip"
         assert load_script("package").build(ROOT, output)["status"] == "packaged"
@@ -258,9 +341,13 @@ class SkillsInstallationTests(unittest.TestCase):
         private=runtime/'settings.private.json';private.write_text('LOCAL_TEST_PRIVATE_CONFIGURATION')
         code=source/'runtime/notetofilm_local/cli.py'
         code.write_text(code.read_text().replace('"fixture": True','"fixture": True, "revision": 2'))
-        upgraded=subprocess.run(base_args+['--upgrade','--code-only'],capture_output=True,text=True)
+        upgraded=subprocess.run(base_args+['--upgrade','--code-only','--bin-dir',str(self.tmp_path/'bin')],
+                                capture_output=True,text=True)
         self.assertEqual(upgraded.returncode,0,upgraded.stdout+upgraded.stderr)
         report=json.loads(upgraded.stdout)
+        self.assertTrue(Path(report['bin_command']).is_file())
+        self.assertEqual(subprocess.check_output([report['bin_command'],'install-info']),
+                         subprocess.check_output([*report['python_module_argv'],'install-info']))
         self.assertTrue(report['environment_reused']);self.assertFalse(report['dependencies_changed'])
         self.assertTrue((Path(report['backup'])/'notetofilm_local/cli.py').is_file())
         self.assertEqual(Path(command).read_bytes(),launcher)

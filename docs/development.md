@@ -11,7 +11,21 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[audio,render,test]'
 ```
 
-可选依赖：
+可编辑安装后，`.venv/bin/ntf` 和 `.venv/bin/python -m notetofilm_local` 都调用当前工作树的代码。只改 Python 源码时，下次运行即可看到改动。更改入口声明或依赖时重新执行安装命令。
+
+希望在任意目录直接运行开发版时，从长期保留的主工作树做一次链接。以下命令适用于 macOS / Linux，前提是 `$HOME/.local/bin` 已在 `PATH` 中且不存在其他同名入口。
+
+```bash
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/.venv/bin/ntf" "$HOME/.local/bin/ntf"
+ntf install-info
+```
+
+这个链接跟随目录中的源码。切换主工作树的分支会更换它实际运行的代码，移走该目录或卸载所在磁盘会让命令失效。需要脱离源码使用时，选择[独立安装](../README.md#只安装命令)。
+
+在其他 worktree 里建立各自的 `.venv` 并做可编辑安装，开发时用 `. .venv/bin/activate` 或直接调用本树的 `.venv/bin/ntf`，保留原有用户级入口。对照 `ntf install-info` 的 `package` 与本树的 `runtime/notetofilm_local/`，即使版本号相同也能辨认来源。
+
+可选依赖如下。
 
 | extra | 用途 | 额外要求 |
 |---|---|---|
