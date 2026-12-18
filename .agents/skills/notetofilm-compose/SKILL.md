@@ -1,18 +1,27 @@
 ---
 name: notetofilm-compose
-description: "安排已有素材的剪辑时间、文字与声音后期，并按清单合成和验收 MP4。用于现有图音直接出片、镜头重排、局部修改、混合原声与旁白、响度处理及导出审阅版本。"
+description: "剪辑和合成已有媒体，安排字幕、画面与声音，审看成片、定位局部问题、核对改版或导出审阅页。"
 ---
 
 # 剪辑、合成与交付
 
-1. 读 [本机入口](references/runtime.md)、[命令](references/commands.md)、[项目格式](references/project-format.md)。只有明确顺序的现成图音也可以建立项目后直接合成，不虚构旁白或分镜。
-2. 导入实际媒体，读取尺寸、时长及音轨情况。按 [时间与声音](references/timeline.md) 为每镜确定实际窗口和音轨策略。
-3. 从已选素材和采用时间范围形成清单，字段与示例见 [合成清单](references/manifest.md)。图片与视频可以混排，画面、准确文字和声音分别维护。镜头运动和转场按叙事关系选择，参考素材不自动作为成片素材。
-   需要图层关键帧、遮罩或路径展开时，读 [参数化动效](references/motion.md)，用 `ntf motion` 取得并采用素材后再合成；需要更自由的形变、连续对象运动或复杂排版时，读 [代码动画素材](references/code-animation.md)。分屏、画中画、宫格、图文排版、抽原声、取尾帧、局部去字、房间底噪等 `ntf` 未覆盖的加工，读 [本机工具箱](references/toolbox.md)，做出文件后导入。视频变速与跨镜转场直接写在合成清单中。
-   环境底声、音效和音乐要按时间混在一起、并在旁白处让位时，读 [声音后期](references/sound-mix.md)，在清单里把它们写成多层 `background_audio`，要让位的音乐层加 `duck`。无口播的宣传片、片头和方向小样没有现成曲子时，按同一份说明用 `ntf score` 写原创配乐和音效。
-4. 用 `ntf install-info` 查看字幕滤镜与可选 Pillow 的可用性；烧录或定时配字按合成清单选择渲染方式，编码前核对字体与文字内容。
-5. 自写动画和自混音也可以用显式清单出片。把渲好的画面、混音用 `ntf import` 登记并采用，在正式分镜记下相应镜头的可编辑源文件和时间范围，再交 `ntf compose PROJECT --manifest FILE` 编码并登记版本。需要预排时间时加 `--plan-only`。
-6. 通过工作流合成时执行对应 compose 动作。缺少素材时返回具体镜头与所需内容，由编排安排生成，不自行递归重做整条视频。
-7. 按 [交付检查与命令](references/delivery.md) 核查技术规格、全片和剪点。长片可用 `sheet --adaptive` 选取代表帧，局部小变化用 `sheet --changes` 放大，有明确设计时点用 `sheet --events` 核对前后状态。结合 `ntf inspect --scan` 的停留区间与 `pace` 判断节奏。必要时用 `ntf normalize` 双遍校准响度。交付前按其中的审片方法分别只看画面、只读旁白、连续看，写下最严重的三个问题。宿主能派子 Agent 时，可以请一个没参与制作的 Agent 独立审片。保留原输出，携带对应时间表导出最终审阅页，用 `ntf serve` 播放和拖动检查。
+从用户要检查或交付的版本开始。首次使用或环境变化时核对[本机入口](references/runtime.md)，只查所需的[命令](references/commands.md)与[项目格式](references/project-format.md)。单独检查已有文件可以直接运行 `inspect`、`sheet` 或 `compare`。
 
-视频短于讲述时必须有明确补画面、定格、追加片段或改稿方案，不默认截掉旁白。只输出计划、命令或静音占位文件不算完成成片。
+## 用证据审片
+
+按[交付检查](references/delivery.md)选择方法。技术规格、内容表现和用户审美分别判断。只改局部时关注该处、邻近剪点和受影响的后续时段。
+
+- 概览可用 `sheet --adaptive`，局部变化用 `sheet --changes`。已知应该发生什么时，可用 `sheet --events` 按最终时间核对出现、消失和保留的状态。静止、黑屏、静默或文字重叠可能有设计用途，结合上下文判断。
+- `inspect --scan` 读取 `scan` 下的各项，`web-render --text-scan` 读取 `counts` 和 `spans`。缺字段或命令失败时标为未取得对应结果。只记录实际发现的问题，说明检查过的版本、范围以及未看或未听的部分。
+
+## 需要制作或返修时
+
+依据[时间与音轨](references/timeline.md)和实际媒体选择有效窗口。沿用已有分镜或自写工程的正文、画面源和时间表。显式合成使用[合成清单](references/manifest.md)，只有现成图音和顺序时不用补写虚构旁白或分镜。
+
+- 图层、遮罩或路径可用[参数化动效](references/motion.md)，连续对象运动或复杂排版可用[代码动画](references/code-animation.md)。选定网页动画时核对逐词时间、事件先后和有效展示窗口。分屏、局部修复等处理见[本机工具箱](references/toolbox.md)。
+- 按作品选择原声、旁白、配乐、音效或静默。混音、旁白让位与原创配乐见[声音后期](references/sound-mix.md)。使用字幕或配字时核对字体、实际文字和可读时间。
+- 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。`--plan-only` 只做预排。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
+
+## 交付
+
+保留原输出，核对最终文件和对应时间表。用户要求 MP4 时交真实可播放的文件。做过额外后处理时指明最终采用版和修改入口。需要审阅页时明确指定该版 `--video` 和 `--timeline`，用 `ntf serve` 检查播放和拖动。按约定返回文件、字幕或审阅入口及待确认事项。

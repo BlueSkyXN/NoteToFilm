@@ -56,7 +56,7 @@ python3 scripts/ntf.py inspect /path/to/new-demo/output/video.mp4 --decode --exp
 | `notetofilm-audio` | Edge TTS、读法、实际时长和字幕边界 |
 | `notetofilm-compose` | 动效、剪辑、文字与声音后期、成片检查和审阅 |
 
-一个 Agent 可以按需依次读取各技能。只做生图、配音或现有素材合成时，可以直接进入对应 Skill。职责与资料归属见 [技能布局](docs/skill-layout.md)。
+按任务直接进入需要的 Skill。只问创意可以先讨论，比较已有图片可直接用 `ntf compare`。风格、手法和模板按需选用，也可自创。用户指定的要求、素材来源和实际通道限制仍须保留。详见[技能布局](docs/skill-layout.md)。
 
 ## 安装到其他客户端
 
@@ -101,13 +101,13 @@ ntf routes --config /path/to/routes.json
 |---|---|
 | `project.json` | 制作说明、声音、画幅和默认路由 |
 | `sources/`、`materials.md` | 原始资料、来源索引与可讲事实 |
-| `storyboard.json` | 唯一正式分镜；`views/` 提供阅读版 |
+| `storyboard.json` | 使用标准分镜时的正文与镜头来源，`views/` 提供阅读版 |
 | `workflow.json` | 当前动作及依赖 |
 | `state.json` | 已执行尝试、素材、采用关系和状态 |
 | `assets/` | 实际取得的图像、视频与音频 |
 | `renders/` | 各版成片、清单和时间表 |
 
-Agent 维护材料与正式分镜；运行代码执行计划并登记实际结果。更改分镜后重新 `ntf plan`，再用 `ntf ready`／`ntf status` 查看受影响动作。只修改旁白时保留可复用画面；新候选与新成片保留旧版本。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
+分镜驱动的项目改稿后重新 `ntf plan`，用 `ntf ready` 和 `ntf status` 查看受影响动作。已有脚本或素材可直接用 `ntf compose --manifest` 合成，保留编辑入口、时间表和最终文件。只改旁白时复用未受影响的画面。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 
 支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。内容事实、动作连续性、节奏与观看效果在导演及审片阶段核对：`ntf sheet` 按时间生成带镜头标注的联系表，供 Agent 查看全片、剪点和指定时段；`ntf inspect --scan` 标出冻结、黑场和静音区间。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
 

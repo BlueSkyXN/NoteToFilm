@@ -1,16 +1,21 @@
 ---
 name: notetofilm-image
-description: "按分镜或单独画面要求制作图片，支持配置中的普通生图和多参考图生图。用于生成、替换、复用镜头图片或给视频制作参考图；调用实际通道并登记取得的媒体。"
+description: "制作、替换、复用或比较视频图片和关键帧，处理多参考图、候选选择与实际素材登记。"
 ---
 
 # 图像制作
 
-1. 读 [本机入口](references/runtime.md)、[命令](references/commands.md) 和 [项目格式](references/project-format.md)。单独生图也建立最小项目，不要求先编写无关旁白。
-2. 读取指定镜头或用户明确画面要求。按 [画面与参考](references/image-design.md) 确定图片用于成片、外观参考还是首帧，并分开主体、构图、准确文字与风格。写提示词、比较风格方向、维护人物道具的一致性时读 [生图提示词与关键帧](references/prompts.md)。已选择纯文生视频的段落无需先做图。
-3. 用 `ntf routes --config FILE` 读取实际图像通道。采用 CPA 时读 [CPA 图像通道](references/providers/cpa-images.md)，核对精确模型名、编辑请求与参考边界。其他通道读取实际配置及相应协议资料。
-4. 原图先 `ntf import`，保留返回 ID。多参考图按实际顺序传对象列表，并说明每张图的作用。普通外观参考与视频首尾帧不是同一种约束。
-5. 工作流任务读取 `ntf ready` 中的具体图像动作并执行 `ntf run`。单项生成使用 `ntf generate PROJECT --request FILE --config FILE`，写项目请求（见通道说明的“项目请求与参考约束”）；原生请求形状只用来读懂网关的错误，`ntf generate` 不发送原生 HTTP 请求。
-6. 若用户明确选用当前客户端图像工具，由 Agent 调用并取得实际文件，再用 `ntf import` 登记。不要把公司通道失败自动改成客户端工具调用。
-7. 保留原件，先另存缩小的 JPEG 再查看，核对动作空间、相邻镜头区别和错误字符。返回实际图片、尺寸、素材 ID 与参考用途；采用时 `ntf select PROJECT SLOT ASSET_ID`，保留其他候选。
+先分清这次要比较已有图片、准备参考图，还是生成新图。按用户指定的用途和范围处理。首次使用核对[本机入口](references/runtime.md)，只查本次需要的[命令](references/commands.md)与[项目字段](references/project-format.md)。
 
-需要更改数字、屏幕标题或原意时先更新正式分镜。不能可靠生成的文字和关系，用实际可用排版能力制作整张 PNG；只改变背景风格不需要重写旁白。
+## 看图与比较
+
+保留原件。大图优先看缩小的 JPEG，多张候选可用 `ntf compare a.png b.png c.png --output DIR` 在本地排成 `compare.jpg`，先看构图和差异。要核对小字、手部或精细结构时，再从原图用 `--crop` 局部放大。只做比较无需建项目、调用模型或先转存全套缩略图。细节见[画面与参考](references/image-design.md)。
+
+## 生成与采用
+
+- 明确成片画面、外观、构图、风格或指定首帧各由哪张图承担。构思动作、延续人物或比较风格时可参考[生图提示词与关键帧](references/prompts.md)。准确文字可另做排版，保留可核对的来源。
+- 使用 NTF 生成时沿用或初始化项目。用 `ntf routes --config FILE` 核对已授权的通道与模式。采用 CPA 时查[图像通道](references/providers/cpa-images.md)。在授权范围内提交，失败或结果不明时先查原动作，不擅自更换服务或重复提交。
+- 用 `ntf import` 登记外部素材。多参考图按实际顺序和用途传入，审阅宫格不能替代多张独立参考。用户明确选用客户端图像工具时，取得实际文件再导入。
+- 已有计划按 `ntf ready`、`ntf run` 执行。单项生成用 `ntf generate PROJECT --request FILE --config FILE`，请求按项目格式填写。取得文件后核对尺寸、画面和参考一致性，按需用 `ntf select PROJECT SLOT ASSET_ID` 采用，保留其他候选。
+
+交付实际图片、尺寸、用途和已有素材 ID。变更正式文案或数字时同步正文来源，单改画风时保留原意。
