@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.9.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.10.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 从仓库运行
 
@@ -56,7 +56,7 @@ python3 scripts/ntf.py inspect /path/to/new-demo/output/video.mp4 --decode --exp
 | `notetofilm-audio` | Edge TTS、读法、实际时长和字幕边界 |
 | `notetofilm-compose` | 动效、剪辑、文字与声音后期、成片检查和审阅 |
 
-按任务直接进入需要的 Skill。只问创意可以先讨论，比较已有图片可直接用 `ntf compare`。风格、手法和模板按需选用，也可自创。用户指定的要求、素材来源和实际通道限制仍须保留。详见[技能布局](docs/skill-layout.md)。
+按任务进入需要的 Skill。让同一份材料做表彰片，先看观众能否认出贡献者。做培训片，先看能否照着做对。导演从[用途](.agents/skills/notetofilm-direct/references/purpose.md)选择[讲法与投入](.agents/skills/notetofilm-direct/references/design-map.md)，已有方案或局部修改直接从相应环节开始。详见[技能布局](docs/skill-layout.md)。
 
 ## 安装到其他客户端
 
@@ -106,6 +106,8 @@ ntf routes --config /path/to/routes.json
 | `state.json` | 已执行尝试、素材、采用关系和状态 |
 | `assets/` | 实际取得的图像、视频与音频 |
 | `renders/` | 各版成片、清单和时间表 |
+
+接手旧片时，先用 `ntf trace PROJECT` 核对合成版本。用 `ntf trace PROJECT --render ID` 看镜头表，加 `--at 12.4` 或 `--scene s03` 追到该版采用的画面、声音和字幕。秒数和镜头 ID 按实片替换。另行剪辑或混音的版本请保留最终时间表和[修改入口](.agents/skills/notetofilm-workflow/references/revision.md)。
 
 分镜驱动的项目改稿后重新 `ntf plan`，用 `ntf ready` 和 `ntf status` 查看受影响动作。已有脚本或素材可直接用 `ntf compose --manifest` 合成，保留编辑入口、时间表和最终文件。只改旁白时复用未受影响的画面。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 

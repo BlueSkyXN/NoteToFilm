@@ -122,7 +122,7 @@ subtitles_mode 为 burn 时，subtitle_renderer 可选 auto、libass、pillow。
 
 默认不归一化。显式设置audio_loudness_lufs后使用EBU R128响度处理，目标范围-70至-5 LUFS；audio_true_peak_db范围-9至0 dBTP，默认-2。背景轨在最终AAC编码前混合，字幕烧录沿用已合成的音轨。
 
-该参数触发合成时的响度处理，最终编码后的 LUFS 与真峰值仍需实测。需要更精确校准时使用 [交付命令](delivery.md) 中的 `ntf normalize` 双遍处理。
+该参数触发合成时的响度处理，最终编码后的 LUFS 与真峰值仍需实测。需要更精确校准时使用 [响度校准](review/finish.md) 中的 `ntf normalize` 双遍处理。
 
 ## 可切换字幕与双音轨
 

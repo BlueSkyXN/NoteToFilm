@@ -77,6 +77,12 @@ def parser():
         command.add_argument("project")
         if name == "status":
             command.add_argument("--usage", action="store_true", help="按路由、模型和媒体类型查看提交状态、登记素材和成片直接引用量")
+    trace = commands.add_parser("trace", help="只读查看合成版本、镜头时间和采用的源文件")
+    trace.add_argument("project")
+    trace.add_argument("--render", help="指定合成记录 ID，省略时列出所有版本")
+    focus = trace.add_mutually_exclusive_group()
+    focus.add_argument("--scene", help="查看指定镜头的输入与时间窗口")
+    focus.add_argument("--at", type=float, help="按该版时间表的秒数定位，可命中转场两侧")
     run = commands.add_parser("run", help="Execute ready work or resume recorded tasks")
     run.add_argument("project")
     run.add_argument("--action")
@@ -394,6 +400,9 @@ def dispatch(args):
             result['verification'] = {'passed':all(c['passed'] for c in checks),'checks':checks}
         return result
     project = Project(args.project)
+    if args.command == "trace":
+        from .trace import trace_project
+        return trace_project(project, render_id=args.render, scene_id=args.scene, at=args.at)
     if args.command == "import":
         return project.import_asset(args.file, args.kind, args.select)
     if args.command == 'frames':
@@ -497,7 +506,8 @@ def dispatch(args):
     if args.command == "compose":
         if args.stems and args.plan_only:
             raise NTFError('compose_parameters', '--stems 需要渲染出成片；不要和 --plan-only 同时使用。')
-        return compose_project(project, read_json(args.manifest), render=not args.plan_only, stems=args.stems)
+        return compose_project(project, read_json(args.manifest), render=not args.plan_only,
+                               stems=args.stems, manifest_path=args.manifest)
     if args.command == 'motion':
         from .motion import motion_project
         return motion_project(project, read_json(args.manifest), scene_ids=args.scene_ids, stage=args.stage,

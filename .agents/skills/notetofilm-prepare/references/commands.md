@@ -1,6 +1,6 @@
 # NoteToFilm CLI 命令
 
-按当前操作查表，首次使用或环境变化时按 `runtime.md` 确认 `ntf` 入口。同一环境和版本可复用已核实的信息。示例中的路径、时间、裁区和预算按实际任务替换。省略参数时按命令默认值或项目设置执行，具体范围看对应说明或 `ntf <命令> --help`。
+先按操作查表。要查细节，按命令名定位下方小节或运行 `ntf <命令> --help`。首次使用或环境变化时按 `runtime.md` 确认 `ntf` 入口。同一环境和版本可复用已核实的信息。示例中的路径、时间、裁区和预算按实际任务替换。省略参数时按命令默认值或项目设置执行，具体范围以当前版本为准。
 
 命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
 
@@ -20,6 +20,9 @@
 | 给代码动画页面导出镜头窗口与逐词时间 | `ntf timing PROJECT --apply --js animation/film/film-timing.js` |
 | 看当前可执行项 | `ntf ready PROJECT` |
 | 看进展与输入变化 | `ntf status PROJECT` |
+| 列出合成版本和预排记录 | `ntf trace PROJECT` |
+| 查一版的镜头及输入快照位置 | `ntf trace PROJECT --render ID` |
+| 按镜头或秒数查当时用的文件 | `ntf trace PROJECT --render ID --scene SCENE` 或 `--at SECONDS` |
 | 汇总各通道的生成量 | `ntf status PROJECT --usage` |
 | 执行或继续具体动作 | `ntf run PROJECT --action ID --config FILE --wait-seconds 20` |
 | 明确重做已完成动作 | `ntf run PROJECT --action ID --config FILE --force` |
@@ -58,37 +61,77 @@
 
 PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结果读取，不依赖“第二项”之类临时位置。无需用户手填 JSON：Agent 根据正式材料写入工作文件再调用。
 
+## 运行环境和连接 · install-info、routes
+
+`install-info --require-audio --require-render --require-web --font-file FONT`可检查实际入口的依赖与字体可读性（`--require-web` 查 Playwright 与 FFmpeg，不启动浏览器），失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
+
+`routes`、`generate`、`run`接受`--config ROUTES`，也可设置 `NTF_CONFIG`。ROUTES保存模型、协议、能力和认证环境变量名，不含密钥。密钥取认证引用的环境变量；环境变量没有设置时，命令启动时读入 `.env`（读取顺序见 `runtime.md`）。地址依次取 ROUTES 里直接写的 `base_url`、`base_url_env` 指向的环境变量，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源和实际读取的 `env_files`。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
+
+需要当前客户端提供的文件读取、生图或视频工具时由 Agent 直接调用。取得实际媒体文件后用 `ntf import` 登记和采用；不要宣称 Python 可以执行任意 `SKILL.md` 或自动访问客户端专有工具。
+
+## 执行与续做 · run、generate
+
+同一项目写状态的命令串行执行。需要并发生成时批次提交，让远端任务并行，再串行轮询；不要用多个进程同时改项目状态。独立 `generate` 候选的采用可通过显式合成清单完成，保存动作 ID，避免以重新提交代替继续查询。
+
+`run --kind audio|image|video|compose`选择阶段；`--scene ID`可重复，使用固定ID。`--submit-only`只启动待执行动作，跳过已有远端任务；`--poll-only`只查询或下载已有任务，不能与retry/force并用。`--max-new-actions N`限制本次创建的动作数；`--stop-on-error`在失败或结果不明后停止本批。恢复始终使用已记录的原任务。
+
 `run` 的等待时间仅控制当前一次等待，未取得文件时继续查询已有动作，不新建相同任务。提交超时且结果不明时，保留动作与请求信息；只有明确决定重发时才使用 `--retry`，不要把它当成循环轮询参数。
 
 `generate` 的请求是扁平 JSON，包含 `kind`（`image` 或 `video`）、`route`、`mode`、`prompt` 及实际需要的参考和参数；不嵌套 `request`。可指定 `action_id`、`selection_slot` 和 `select_index`。同一 action_id 已存在时继续 `run`，不要再次 `generate`。
 
-需要当前客户端提供的文件读取、生图或视频工具时由 Agent 直接调用。取得实际媒体文件后用 `ntf import` 登记和采用；不要宣称 Python 可以执行任意 `SKILL.md` 或自动访问客户端专有工具。
-
-## 分阶段与外部连接文件
-
-`run --kind audio|image|video|compose`选择阶段；`--scene ID`可重复，使用固定ID。`--submit-only`只启动待执行动作，跳过已有远端任务；`--poll-only`只查询或下载已有任务，不能与retry/force并用。`--max-new-actions N`限制本次创建的动作数；`--stop-on-error`在失败或结果不明后停止本批。恢复始终使用已记录的原任务。
-
-`routes`、`generate`、`run`接受`--config ROUTES`，也可设置 `NTF_CONFIG`。ROUTES保存模型、协议、能力和认证环境变量名，不含密钥。密钥取认证引用的环境变量；环境变量没有设置时，命令启动时读入 `.env`（读取顺序见 `runtime.md`）。地址依次取 ROUTES 里直接写的 `base_url`、`base_url_env` 指向的环境变量，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源和实际读取的 `env_files`。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
+## 设置、计划和时长 · settings、storyboard、plan、timing
 
 `settings`不带修改参数时读取项目默认值。声音可控voice/rate/volume/pitch，画幅可控width/height/fps，文字可控subtitles（sidecar、burn、embed、none）/subtitle-renderer/font-file/font-index（TTC/OTC 合集中的字形序号，默认 0）/font-size（ASS 单位，按画幅高度换算，720p 下 13 约 33 像素），音轨可控audio-tracks（single或dual），路由可控image-route/video-route。修改后重新plan；字体和配字时点仍在合成清单中明确。
 
+`storyboard` 只保存分镜，`plan` 才生成动作；分镜已有镜头、还没有计划时，`run` 返回 `plan_missing`。生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
+
 `timing --mode estimate`只报告估时，不伪造字幕；默认按约每秒 4.6 个发音单位（中文字、数字各算一个，英文词算两个）并随项目或镜头的 `rate` 换算，`--units-per-second` 可指定固定语速；`timing --apply`要求已有真实音频，以lead/tail、最小/最大片长和preserve-planned选项计算窗口，并更新未采用现有画面的video_parameters.duration_seconds。超限时拒绝整次写入，返回待拆镜项；之后重新plan。
 
-`preview` 只导出审阅页、JPEG 和可播放成片，不复制项目配置或任务快照；默认选择最近成功成片。后处理后用 `--video` 指定最终文件及 `--timeline` 指定相应时间表，或用 `--render` 选择已登记成片。时间表须与最终视频时长和正式分镜 ID 对应，审阅顺序按时间表排列。返回的 `serve_argv` 调用支持 byte range 的 `ntf serve`，只服务独立导出目录。
+`timing --js FILE` 把正式分镜的镜头窗口（`planned_window`，先 `--apply`）和所采用配音的词边界写成项目内的 ES 模块：`TL`（`dur` 与各镜 `id`、`start`、`dur`、`voice`、`words`，秒从片头算起）、`DUR`、`SC`、`W(id, word, n)`（某镜第 n 次说到 word 这个词的时刻，逐字相同）和 `P(id, phrase, n)`（某镜第 n 次说到短语的时刻：从某个词的开头起，连续几个词拼起来以它开头，忽略空格和标点；词边界常把一句话切成“120 个”“取件”“码”这样的块，用 P 才落得准，“能”也不会落在“功能”上；找不到时两者都报错）。页面里的字和动作落在 `W('s05', '通知')` 或 `P('s05', '通知顾客')` 这样的时刻上，不要自己写按包含关系找词的函数；改旁白或重新 `--apply` 后重新导出。词边界缺失的镜头列在 `scenes_without_words`，那几镜用 `SC[id].voice` 加秒数。
 
-`normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
+## 生成与采用量 · status --usage
+
+`status --usage` 按路由、模型和媒体类型汇总。`attempts` 和 `by_status` 统计本地尝试。`submissions` 分列已受理（`accepted`）、已拒绝（`rejected`）、未发送（`not_sent`）和结果未知（`unknown`）。`outputs` 统计已经登记的同类素材，包括后续选片失败时已取得的素材。
+
+`used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
+
+## 追溯已有合成 · trace
+
+`trace` 只读历史记录。先核对 `rendered`、`video.path` 和 `video.exists`，明确该版 ID。预排有时间表但没有编码视频。另行后期的最终文件需要自己的对应表。
+
+- `--render ID` 列出镜头窗口。`inputs` 指向当时的输入快照。若有 `edit_manifest`，它指向当时传给 `compose` 的项目内清单，当前内容可能已经变了。
+- `--scene` 与 `--at` 二选一，均需指定版本。前者列整镜，后者按该版秒数选画面、旁白、背景声和叠字，含起点、不含终点，重叠转场可命中两镜。窗口用全片秒数，`trim_start` 和 `source_end_seconds` 用素材秒数。字幕文件按镜头列出，具体哪句在显示需对照时间表。
+- `exists` 只查当前位置是否有文件，`sha256` 来自合成时的记录。`inputs.exists` 为假时只返回镜头窗口。登记素材可能附带页面、配乐脚本或请求文件位置。只按路径引用时，`source.matched_asset_id` 表示当前登记表里路径和摘要唯一吻合的候选。`source_project`、`source_scene` 取自快照中同 ID 分镜的可选字段，只作追查线索。跨项目来源和页面内部引用要继续查源文件。`status` 用于查看当前任务进度。
+
+## 画面和网页动画 · motion、frames、web-render
 
 `motion` 使用图层与关键帧清单，输出无声视频并登记到 `motion.<scene_id>`。`--select-prefix` 改采用前缀；`--stage picture` 生成 `<prefix>.<id>.picture` 净画面，`--stage annotate` 复用该采用位置并添加 draw 图层。相同输入可复用，`--force` 另生成新素材。`--plan-only` 不生成媒体，`--preview-only` 只输出缩小 JPEG；详细字段在 compose Skill 的 motion 说明。
 
-同一项目写状态的命令串行执行。需要并发生成时批次提交，让远端任务并行，再串行轮询；不要用多个进程同时改项目状态。独立 `generate` 候选的采用可通过显式合成清单完成，保存动作 ID，避免以重新提交代替继续查询。
+`frames` 把一个采用位（`--select`）或素材（`--asset`）的视频按 `--fps`（默认 24）抽成 `000.jpg` 起编号的 JPEG，默认缩放到项目画幅，写进项目内的空目录；已有帧时加 `--force` 替换。返回的 `frames` 和 `fps` 填进代码动画骨架 `clips.js` 的片段库，页面按 `floor(秒 × fps)` 取帧。
 
-## 参数一致性、声音后期与成片判定
+`web-render` 打开项目内提供 `window.render(t, frame)` 的页面，按项目画幅和帧率逐帧截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）；时长默认读页面的 `window.DUR`。需要异步加载的入口应先同步设置 `window.READY = false`，再提供 `window.render`，资源就绪后设置为 `true`。入口未声明 READY 时，提供 render 即可截图。`--preview-time` 可重复，只输出静帧，并按另一种渲染顺序比对画面是否只由时间决定；加 `--text-check` 时报告文字出界、重叠和过小并输出标注图，`counts` 按类型计数；项目把字幕烧进画面（`subtitles_mode: burn`）时，另报落进字幕区的文字（`SUBTITLE`），字幕区按项目的字幕字号和渲染方式算单行字幕的位置，略往上多留一点，结果里的 `subtitle_band` 给出这块区域；字幕区按整行宽度算，而字幕居中、通常较短，画面两侧角落的标注常被报出却碰不到字幕，看标注图判断；字幕折成两行时实际更高，文字只有底板贴着字幕时不报，该镜关了字幕或那几秒没有旁白时可以忽略；整段落在画外的字不报，页面把上下文的 `ntfDecorative` 设为 true 期间画的字不记录（骨架 `kit.js` 的 `decorative()`）。`--text-scan 间隔秒数` 按间隔对整片做同样的检查（加 `--range 开始-结束` 只扫这一段，可重复），不出静帧，只给每处问题第一次出现时的标注图；同一处问题在相邻取样里接连出现时并成一个区间，`spans` 列出类型、文字、起止秒数和取样次数：只在一次取样里出现的多半是镜头移动途中经过，连续几次都在的是停住时就有的问题。渲染可加 `--dpr`（超采样，1–3）、`--subframes`（子帧运动模糊，1–8，`--shutter` 调快门比例）和 `--grain`（编码时叠加颗粒，0–40）。页面目录内容与参数不变时复用已有素材，`--force` 另生成新版本。不配 `--preview-time` 或 `--text-scan` 时，`--range 开始-结束` 只重渲这一段的帧，其余帧从当前采用位（`web.<scene>` 或 `--select`）里同一页面的整片解码，一起重新编码成新素材并采用，返回 `patched`、`frames_rendered` 和 `base_asset_id`。`--range` 可重复，几处修改一次写全，整片只重新编码一遍；重叠或相接的区间先合并，一段时返回和素材记录用 `range`，多段时用 `ranges`；画幅或时长与那支整片不一致（旁白或时间表改过）时拒绝，要整支重渲；`--dpr`、`--subframes`、`--shutter` 须与那支整片相同，不同时拒绝并列出原值（没有记录这三项的较早整片不作比较）。整片渲染时加过 `--grain` 的，局部重渲只给新渲的帧补上同样的颗粒，命令里不另加 `--grain`。需要 Playwright（web 可选依赖）和 Chromium 或本机 Chrome，局部重渲另需 Pillow（render 可选依赖）；页面写法在 compose Skill 的代码动画说明。
 
-`storyboard` 只保存分镜，`plan` 才生成动作；分镜已有镜头、还没有计划时，`run` 返回 `plan_missing`。生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
+`web-render` 调用 `render(t, frame)`：`frame.time` 是这一帧的名义时刻，`frame.fps` 是帧率。开 `--subframes` 时各子帧的 `t` 围绕 `frame.time` 前后取样，页面按 `frame.time` 选镜头、镜头内的运动用 `t`，硬切处就不会混出一帧叠影；只接受 `t` 的旧页面照常工作。
+
+用 `drawImage` 复制 Canvas 上的文字时，`--text-check` 和 `--text-scan` 按源矩形和目标缩放检查副本。画布可以复制自身。图片本身的文字需要看画面核对。
+
+## 声音后期 · settings、score、normalize
 
 `settings`支持`--background-audio ASSET_ID`、`--background-volume`、`--background-start-seconds`、`--background-trim-start`、`--background-duration`、`--background-loop`、`--background-fade-in/out`。`--no-background-audio`移除背景轨；`--loudness-lufs`和`--true-peak-db`设置全片响度处理，`--no-loudness-normalization`关闭归一化。修改后重新plan。这些参数只管单层背景声；`project.json` 里是多层列表时，它们和 `--background-audio` 都报错，要换成单层先执行 `--no-background-audio`。多层背景声和旁白让位（`duck`）写在合成清单的 `background_audio` 列表里，`compose --stems` 另存旁白轨和各层 WAV，写法在 compose Skill 的声音后期说明。
 
+`score` 运行项目内的配乐脚本（定义 `DUR` 与 `score(S)`），只用标准库合成乐器、音效和环境声，按总线做滤波、侧链让位和共享混响，母带到 −16 LUFS、峰值限制在 −1.5 dBFS，输出 48 kHz 立体声 WAV 并登记采用到 `film.score`（`--select` 可改）。`--duration` 覆盖脚本里的 `DUR`；`--stems` 另存每条总线未经母带的分轨到 `work/`。脚本目录内的 .py、.json、.js、.txt、.csv 与时长不变时复用已有素材，`--force` 另生成新版本。写法在 compose Skill 的声音后期说明。
+
+`normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
+
+## 媒体与声音检查 · inspect
+
 `inspect --expect-width W --expect-height H --expect-fps FPS --expect-duration SECONDS --duration-tolerance .1 --expect-audio yes`核对实际规格；`--audio-check`测量音量和响度。`--min-mean-dbfs`、`--max-peak-dbfs`控制静音和样本峰值判定，`--expect-loudness-lufs`及`--loudness-tolerance`控制整体响度判定。返回verification.checks；任何指定检查失败时退出码为2。无验收参数时只探测，不声明质量通过。
+
+`inspect --scan` 报告冻结（默认至少 1 秒，可用 `--freeze-seconds` 调整）、黑场和低电平停顿（低于 −35 dBFS，默认至少 0.5 秒，可用 `--silence-seconds` 调整）。`low_motion` 列出画面几乎不动的区间：画面缩到 64×36 灰度、每秒 10 帧，相邻两帧平均像素差的 0.5 秒滑动中位数低于 `--low-motion-level`（默认 1.2，0–255）、连续至少 `--low-motion-seconds`（默认 1.5 秒），剪点处断开；安静的观察片、长停留的落版可以放宽秒数；字幕和标签在变、人物和镜头不动时，冻结扫描不报，这里会报。`pace` 给出剪点时刻（场景变化分数高于 0.3，0.4 秒内的并为一次）、镜头数、每分钟切换次数、中位镜长、最长镜头和低运动占比。剪点只算整屏突变：甩镜、穿越、遮挡这类连续转场和一镜到底的长页面不算剪点，会显出很长的“镜头”，这时看 `low_motion` 判断画面是否在动。加 `--timeline` 可定位镜头。每段停顿的 `near_silence_seconds` 累计连续至少 0.2 秒低于 −70 dBFS 的时间，`digital_silence_seconds` 累计解码后所有声道连续至少 1 毫秒样本为零的时间。按区间复听，结合设计判断停顿是否自然。`--hold START-END` 可重复，声明有意停留（落版、读字、静态证据），落在其中（前后放宽 0.35 秒）的冻结和低运动区间标 `intended: true`。黑场区间附 `bright_pixel_share`（中间一帧亮度超过 25% 的像素占比）和 `has_content`：深色底上有字或图形时为 true，看原帧判断，不必为此改底色。
+
+`inspect --audio-check` 另给 `audio_balance`：各倍频程能量相对 1 kHz 的分贝数（粉红噪声约为 0），低频（31–125 Hz）和高频（4–8 kHz）偏离常见范围时在 `notes` 里提示。`--drop SECONDS` 可重复，按 `--beat-seconds`（默认 0.5）量重拍前最后半拍比前一小节低多少、重拍比前一小节高多少，写进 `audio_drops`；半拍凹陷不到 4 dB 或重拍没有更响时提示。带 `--output` 时写出 `audio_wave.png`、`audio_spectrum.png`。这些是看不到听感时的线索，不进入 verification。
+
+## 取样与局部复查 · sheet、inspect --changes
 
 `sheet` 输出 JPEG 联系表和 `sheet.json`，每格标注实际帧时间。传 `--timeline` 时同时标注镜头 ID，JSON 里列出对应字幕。每次选空目录。默认每秒取 2 帧，单次最多约 600 帧。`--cuts` 单独看剪点或转场前后 `--cut-padding` 秒。`--start`、`--end` 选片内时段，含起点、不含终点。`sheet` 和 `inspect --changes` 都需要 render 依赖中的 Pillow。
 
@@ -113,26 +156,10 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 这三种 `sheet` 模式的 `--budget` 限制不同源帧的总数（2–600，默认 96），`--max-cells` 控制每张全景联系表的格数。事件和必要边界超预算时，按 `details.required` 增大预算或缩小窗口。`sheet.json` 的 `selected_frames` 给出选中帧数，`sheets[].frames[]` 给出帧号、时刻和选取原因，`detail_sheets` 列出局部图及每行时点。自动模式的 `fps` 是分析频率，列出的画面间隔可能不同。
 
-用 `drawImage` 复制 Canvas 上的文字时，`--text-check` 和 `--text-scan` 按源矩形和目标缩放检查副本。画布可以复制自身。图片本身的文字需要看画面核对。
-
-`web-render` 打开项目内提供 `window.render(t, frame)` 的页面，按项目画幅和帧率逐帧截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）；时长默认读页面的 `window.DUR`。需要异步加载的入口应先同步设置 `window.READY = false`，再提供 `window.render`，资源就绪后设置为 `true`。入口未声明 READY 时，提供 render 即可截图。`--preview-time` 可重复，只输出静帧，并按另一种渲染顺序比对画面是否只由时间决定；加 `--text-check` 时报告文字出界、重叠和过小并输出标注图，`counts` 按类型计数；项目把字幕烧进画面（`subtitles_mode: burn`）时，另报落进字幕区的文字（`SUBTITLE`），字幕区按项目的字幕字号和渲染方式算单行字幕的位置，略往上多留一点，结果里的 `subtitle_band` 给出这块区域；字幕区按整行宽度算，而字幕居中、通常较短，画面两侧角落的标注常被报出却碰不到字幕，看标注图判断；字幕折成两行时实际更高，文字只有底板贴着字幕时不报，该镜关了字幕或那几秒没有旁白时可以忽略；整段落在画外的字不报，页面把上下文的 `ntfDecorative` 设为 true 期间画的字不记录（骨架 `kit.js` 的 `decorative()`）。`--text-scan 间隔秒数` 按间隔对整片做同样的检查（加 `--range 开始-结束` 只扫这一段，可重复），不出静帧，只给每处问题第一次出现时的标注图；同一处问题在相邻取样里接连出现时并成一个区间，`spans` 列出类型、文字、起止秒数和取样次数：只在一次取样里出现的多半是镜头移动途中经过，连续几次都在的是停住时就有的问题。渲染可加 `--dpr`（超采样，1–3）、`--subframes`（子帧运动模糊，1–8，`--shutter` 调快门比例）和 `--grain`（编码时叠加颗粒，0–40）。页面目录内容与参数不变时复用已有素材，`--force` 另生成新版本。不配 `--preview-time` 或 `--text-scan` 时，`--range 开始-结束` 只重渲这一段的帧，其余帧从当前采用位（`web.<scene>` 或 `--select`）里同一页面的整片解码，一起重新编码成新素材并采用，返回 `patched`、`frames_rendered` 和 `base_asset_id`。`--range` 可重复，几处修改一次写全，整片只重新编码一遍；重叠或相接的区间先合并，一段时返回和素材记录用 `range`，多段时用 `ranges`；画幅或时长与那支整片不一致（旁白或时间表改过）时拒绝，要整支重渲；`--dpr`、`--subframes`、`--shutter` 须与那支整片相同，不同时拒绝并列出原值（没有记录这三项的较早整片不作比较）。整片渲染时加过 `--grain` 的，局部重渲只给新渲的帧补上同样的颗粒，命令里不另加 `--grain`。需要 Playwright（web 可选依赖）和 Chromium 或本机 Chrome，局部重渲另需 Pillow（render 可选依赖）；页面写法在 compose Skill 的代码动画说明。
-
-`inspect --scan` 报告冻结（默认至少 1 秒，可用 `--freeze-seconds` 调整）、黑场和低电平停顿（低于 −35 dBFS，默认至少 0.5 秒，可用 `--silence-seconds` 调整）。`low_motion` 列出画面几乎不动的区间：画面缩到 64×36 灰度、每秒 10 帧，相邻两帧平均像素差的 0.5 秒滑动中位数低于 `--low-motion-level`（默认 1.2，0–255）、连续至少 `--low-motion-seconds`（默认 1.5 秒），剪点处断开；安静的观察片、长停留的落版可以放宽秒数；字幕和标签在变、人物和镜头不动时，冻结扫描不报，这里会报。`pace` 给出剪点时刻（场景变化分数高于 0.3，0.4 秒内的并为一次）、镜头数、每分钟切换次数、中位镜长、最长镜头和低运动占比。剪点只算整屏突变：甩镜、穿越、遮挡这类连续转场和一镜到底的长页面不算剪点，会显出很长的“镜头”，这时看 `low_motion` 判断画面是否在动。加 `--timeline` 可定位镜头。每段停顿的 `near_silence_seconds` 累计连续至少 0.2 秒低于 −70 dBFS 的时间，`digital_silence_seconds` 累计解码后所有声道连续至少 1 毫秒样本为零的时间。按区间复听，结合设计判断停顿是否自然。`--hold START-END` 可重复，声明有意停留（落版、读字、静态证据），落在其中（前后放宽 0.35 秒）的冻结和低运动区间标 `intended: true`。黑场区间附 `bright_pixel_share`（中间一帧亮度超过 25% 的像素占比）和 `has_content`：深色底上有字或图形时为 true，看原帧判断，不必为此改底色。
-
-`inspect --audio-check` 另给 `audio_balance`：各倍频程能量相对 1 kHz 的分贝数（粉红噪声约为 0），低频（31–125 Hz）和高频（4–8 kHz）偏离常见范围时在 `notes` 里提示。`--drop SECONDS` 可重复，按 `--beat-seconds`（默认 0.5）量重拍前最后半拍比前一小节低多少、重拍比前一小节高多少，写进 `audio_drops`；半拍凹陷不到 4 dB 或重拍没有更响时提示。带 `--output` 时写出 `audio_wave.png`、`audio_spectrum.png`。这些是看不到听感时的线索，不进入 verification。
-
-`score` 运行项目内的配乐脚本（定义 `DUR` 与 `score(S)`），只用标准库合成乐器、音效和环境声，按总线做滤波、侧链让位和共享混响，母带到 −16 LUFS、峰值限制在 −1.5 dBFS，输出 48 kHz 立体声 WAV 并登记采用到 `film.score`（`--select` 可改）。`--duration` 覆盖脚本里的 `DUR`；`--stems` 另存每条总线未经母带的分轨到 `work/`。脚本目录内的 .py、.json、.js、.txt、.csv 与时长不变时复用已有素材，`--force` 另生成新版本。写法在 compose Skill 的声音后期说明。
+## 多图和跨版对照 · compare
 
 `compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。只比较已有文件时直接运行，无需初始化项目。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
 
-`status --usage` 按路由、模型和媒体类型汇总。`attempts` 和 `by_status` 统计本地尝试。`submissions` 分列已受理（`accepted`）、已拒绝（`rejected`）、未发送（`not_sent`）和结果未知（`unknown`）。`outputs` 统计已经登记的同类素材，包括后续选片失败时已取得的素材。
+## 审阅入口 · preview、serve
 
-`used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
-
-`install-info --require-audio --require-render --require-web --font-file FONT`可检查实际入口的依赖与字体可读性（`--require-web` 查 Playwright 与 FFmpeg，不启动浏览器），失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
-
-`timing --js FILE` 把正式分镜的镜头窗口（`planned_window`，先 `--apply`）和所采用配音的词边界写成项目内的 ES 模块：`TL`（`dur` 与各镜 `id`、`start`、`dur`、`voice`、`words`，秒从片头算起）、`DUR`、`SC`、`W(id, word, n)`（某镜第 n 次说到 word 这个词的时刻，逐字相同）和 `P(id, phrase, n)`（某镜第 n 次说到短语的时刻：从某个词的开头起，连续几个词拼起来以它开头，忽略空格和标点；词边界常把一句话切成“120 个”“取件”“码”这样的块，用 P 才落得准，“能”也不会落在“功能”上；找不到时两者都报错）。页面里的字和动作落在 `W('s05', '通知')` 或 `P('s05', '通知顾客')` 这样的时刻上，不要自己写按包含关系找词的函数；改旁白或重新 `--apply` 后重新导出。词边界缺失的镜头列在 `scenes_without_words`，那几镜用 `SC[id].voice` 加秒数。
-
-`frames` 把一个采用位（`--select`）或素材（`--asset`）的视频按 `--fps`（默认 24）抽成 `000.jpg` 起编号的 JPEG，默认缩放到项目画幅，写进项目内的空目录；已有帧时加 `--force` 替换。返回的 `frames` 和 `fps` 填进代码动画骨架 `clips.js` 的片段库，页面按 `floor(秒 × fps)` 取帧。
-
-`web-render` 调用 `render(t, frame)`：`frame.time` 是这一帧的名义时刻，`frame.fps` 是帧率。开 `--subframes` 时各子帧的 `t` 围绕 `frame.time` 前后取样，页面按 `frame.time` 选镜头、镜头内的运动用 `t`，硬切处就不会混出一帧叠影；只接受 `t` 的旧页面照常工作。
+`preview` 只导出审阅页、JPEG 和可播放成片，不复制项目配置或任务快照；默认选择最近成功成片。后处理后用 `--video` 指定最终文件及 `--timeline` 指定相应时间表，或用 `--render` 选择已登记成片。时间表须与最终视频时长和正式分镜 ID 对应，审阅顺序按时间表排列。返回的 `serve_argv` 调用支持 byte range 的 `ntf serve`，只服务独立导出目录。

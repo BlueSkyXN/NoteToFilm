@@ -95,7 +95,7 @@ ntf web-render PROJECT --page animation/demo/hybrid.html --scene demo --subframe
 - **引线绕开文字。** 连线、反馈线从字的上方或侧面出发，不穿过站名和标签；文字检查不报线压字，要看静帧。新元素先找空区，挤在已有元素之间会和它们重叠。
 - **整页要不透明。** 中途换成一整页讲别的内容时，用不透明纸面盖住，铺满期间不画底下的世界；半透明的页会透出底图，文字检查也会把底下的字算进重叠。全片用了镜头呼吸时，整页也给同样幅度的匀速推近，让镜头语言前后一致；信息变化仍然要靠页面里的对象。
 - **推近后检查字幕区。** 在推近的关键帧看表格末行、标签缩放后的屏幕位置。进了字幕区，就下移镜头中心，或在推近期间隐藏这一层。`--text-check` 能在指定预览时刻提示页面上可识别的文字框重叠。原片自带的字、合成时叠加的字幕，以及图形是否遮字，要在最终成片对应的时刻看。
-- **细线生长可能被报成冻结。** 用 `ntf sheet FILM --changes --start 12 --end 16 --output DIR` 查看线头和节点。关键线条没被选中时，从动画时间表找出现和到达的时刻，按裁切、变速和合成窗口换算到成片，用 `--events` 直接核对。看[交付检查](delivery.md)中的事件复查方法。
+- **细线生长可能被报成冻结。** 用 `ntf sheet FILM --changes --start 12 --end 16 --output DIR` 查看线头和节点。关键线条没被选中时，从动画时间表找出现和到达的时刻，按裁切、变速和合成窗口换算到成片，用 `--events` 直接核对。见[局部变化与事件复查](review/focus.md)。
 
 大改之前，把页面、旁白、时间锚点和配乐脚本复制一份快照（例如 `snap-v7/`），旧版成片等用户确认后再清理，回退时能原样重出。
 
@@ -107,7 +107,7 @@ ntf web-render PROJECT --page animation/demo/hybrid.html --scene demo --subframe
 
 1. 静帧预览可用 `ntf web-render PROJECT --page animation/s02 --scene s02 --preview-time 1 --preview-time 3.5 --text-check`。时刻须在页面时长内。命令保存 PNG 并按不同顺序重画相同时刻。若 `deterministic` 为 false，按 `nondeterministic` 给出的时刻查跨帧状态、随机数、实时时钟或晚到的资源。
    `--text-check` 对 Canvas 与 DOM/SVG 可识别的文字标出出界（`CUT`，大字出血记为 `BLEED`）、重叠（`OVERLAP`）、进入烧录字幕区（`SUBTITLE`）和字号偏小（`TINY`，阈值换算见上文“按缩放后的大小看字”）。WebGL 纹理和图片里的字需另看画面。
-2. 文字扫描可用 `ntf web-render PROJECT --page animation/film --scene film --text-scan 0.25`。示例每 0.25 秒取样一次，按动作速度调整。运镜或版面变化时，可先扫描受影响区间。读取顶层 `counts` 和 `spans`，缺字段时报告结果不完整。单次提示可能是转场，持续提示优先复查。用标注图和最终画面核对，见[交付检查](delivery.md)。
+2. 文字扫描可用 `ntf web-render PROJECT --page animation/film --scene film --text-scan 0.25`。示例每 0.25 秒取样一次，按动作速度调整。运镜或版面变化时，可先扫描受影响区间。读取顶层 `counts` 和 `spans`，缺字段时报告结果不完整。单次提示可能是转场，持续提示优先复查。用标注图和最终画面核对，见[检查结果的读法](review/focus.md)。
 3. 渲染：去掉 `--preview-time`，逐帧调用 `render(t, frame)`（`frame.time` 是这一帧的名义时刻），按项目画幅和帧率截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）。时长默认读页面的 `window.DUR`，也可用 `--duration` 指定。页面目录内的文件和渲染参数不变时复用已有素材，`--force` 另生成新版本。
    质感参数：`--dpr 2` 超采样后缩回项目画幅，细线和小字更干净，渲染约慢 3 倍；`--subframes 4` 每帧平均 4 个子帧得到运动模糊（`--shutter` 调快门比例，默认 0.5），渲染时间乘以子帧数；`--grain 4–8` 在编码时叠加随时间变化的颗粒，不在页面里逐帧画噪点；颗粒会让文件大幅变大，使用前看 [motion-craft.md](motion-craft.md) 第 9 节。
    试改可用 `--subframes 1` 或 `2`，需要更平滑的运动模糊时可试 `4`。改动局限在原时间表的几个区间时，可重复传 `--range 开始-结束`，只补绘这些区间，整片仍需重新编码。局部重渲需要 Pillow，画幅、时长和 `--dpr`、`--subframes`、`--shutter` 要与已采用版本一致。配音变化影响后续时点时，重新计算受影响的窗口，必要时整段重渲。

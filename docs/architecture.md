@@ -12,7 +12,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 `ntf` 给出能力和查看提示，例如 `inspect --scan` 标出冻结和静音、`web-render --text-check` 标出文字出界，是否合格由 Agent 依据设计判断。Skill 不设 hook 或强制门禁。
 
-七个 Skill 的职责见[技能布局](skill-layout.md)。
+七个 Skill 的职责见[技能布局](skill-layout.md)。导演先从用途推导观看结果，再挑制作方法。同一段停留，跟做教学可能需要它读清反馈，强调连贯动作时则可能暴露缺帧。CLI 提供时点、素材和检查结果，Agent 结合目标与实片决定是否调整。
 
 ## 用正式分镜制作成片
 
@@ -47,7 +47,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 ## 项目里有什么
 
-`ntf init` 创建以下结构。项目放在用户指定的目录，与源码分开。
+`ntf init` 创建基础目录、项目设置和状态。其他文件按制作方式陆续产生。项目放在用户指定的目录，与源码分开。
 
 | 路径 | 内容 | 谁写 |
 |---|---|---|
@@ -57,8 +57,8 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 | `workflow.json` | 当前动作及依赖 | `ntf plan`，或提交明确计划 |
 | `state.json` | 动作状态、尝试、素材、采用关系、成片记录 | 只由命令写 |
 | `assets/images`、`assets/videos`、`assets/audio`、`assets/layouts` | 实际取得的媒体 | 命令登记 |
-| `work/` | 中间文件，如网页渲染的静帧和比对图 | 命令 |
-| `renders/` | 每次合成的 MP4、时间表、字幕和清单 | `ntf compose` |
+| `work/` | 任务记录与中间文件。移交前先查有无字幕、脚本等仍被引用的输入 | 命令或 Agent |
+| `renders/` | 按合成 ID 保存输入快照、时间表，编码后另有视频 | `ntf compose` 或合成动作 |
 
 几个概念之间的关系：
 
@@ -66,7 +66,15 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 - **尝试（attempt）**：动作的一次执行，记录请求、路由快照、远端任务 ID 和结果。重做会新增尝试，旧尝试保留。
 - **素材（asset）**：登记过的媒体文件，有固定 ID。新候选不覆盖旧文件。
 - **采用位（selection slot）**：如 `s03.image`、`web.s02`，指向当前采用的一个或多个素材。合成清单引用采用位，换素材只改采用关系。
-- **成片（render）**：一次合成输出，保留历史版本。
+- **合成记录（render）** 包括预排和编码完成的版本。`rendered` 标明是否编码，采用哪一版由交付记录确定。
+
+### 从成片回到工程
+
+`ntf trace PROJECT` 只读列出版本。指定 `--render ID` 看镜头窗口，加 `--at SECONDS` 或 `--scene SCENE` 展开当时的输入。时间按该版 `timeline.json`，素材按同目录 `inputs.json` 中已解析的清单。即使项目搬家或后来换过采用位，也能用当时的项目相对路径找文件。若快照缺失，只列镜头窗口。
+
+直接合成时，CLI 把项目内清单的相对路径记为快照里的可选 `manifest_path`，供下次查找。旧快照不补写。清单可由脚本生成，外部后期也能改动时间轴，交接还需说明最终文件、相应时间表和实际可编辑的源。见[交接摘记](../.agents/skills/notetofilm-workflow/assets/handoff.template.md)。
+
+### 动作状态
 
 动作状态依次为 `pending`、`submitted`、`waiting_download`、`complete`，异常时为 `failed`、`unknown`（付费请求结果不明）或 `interrupted`（本地中断）。
 
