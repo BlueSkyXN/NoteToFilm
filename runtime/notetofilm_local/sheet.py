@@ -64,13 +64,42 @@ def _windows(info, start, end, cuts, cut_padding, timeline):
              'start_seconds': start, 'end_seconds': end}]
 
 
-def contact_sheet(source, *, output, fps=2.0, start=None, end=None, timeline=None, cuts=False,
-                  cut_padding=.5, cell_width=320, columns=4, max_cells=24, jpeg_quality=80):
+def _fixed_frames(source, window, fps, cell_width, quality, frames_dir):
+    span = window['end_seconds'] - window['start_seconds']
+    # Keep the first decoded frame of each sampling interval and label it with its own timestamp.
+    bucket = f'floor(t*{fps:g}+1e-6)'
+    select = f"select='isnan(prev_selected_t)+gte({bucket}-floor(prev_selected_t*{fps:g}+1e-6),1)'"
+    log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin',
+                             '-ss', f"{window['start_seconds']:.6f}", '-t', f'{span:.6f}', '-i', str(source),
+                             '-an', '-vf', f'{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
+                             '-q:v', str(quality), str(frames_dir / 'f_%05d.jpg')], timeout=600).stderr
+    stamps = [float(v) for v in re.findall(r'Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)', log)]
+    files = sorted(frames_dir.glob('f_*.jpg'))
+    if not files or len(stamps) != len(files):
+        raise NTFError('sheet_no_frames', '该窗口没有解出可标注时间的画面；检查起止时间或源视频。',
+                       {'window': window, 'frames': len(files), 'timestamps': len(stamps)})
+    return [{'path': path, 'time_seconds': round(window['start_seconds'] + stamp, 3)}
+            for path, stamp in zip(files, stamps)]
+
+
+def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=None, cuts=False,
+                  cut_padding=.5, cell_width=320, columns=4, max_cells=24, jpeg_quality=80,
+                  adaptive=False, changes=False, events=None, budget=None):
     """Write JPEG contact sheets plus sheet.json; frames are labelled with source time and scene IDs."""
     try:
         from PIL import Image, ImageDraw
     except ImportError as exc:
         raise NTFError('render_dependency_missing', '联系表需要 render 依赖中的 Pillow。') from exc
+    from .changes import DEFAULT_FPS
+    review = adaptive or changes or events is not None
+    if review and cuts:
+        raise NTFError('sheet_parameters', '剪点联系表请单独使用 --cuts，自动选帧或事件检查另选输出目录。')
+    if budget is not None and (not review or type(budget) is not int or not 2 <= budget <= MAX_FRAMES):
+        raise NTFError('sheet_parameters', f'--budget 只用于 --adaptive、--changes 或 --events，取 2–{MAX_FRAMES}。')
+    if events is not None and not (adaptive or changes) and fps is not None:
+        raise NTFError('sheet_parameters', '单独按事件取帧由事件时间决定，请去掉 --fps 或加 --adaptive。')
+    if fps is None:
+        fps = DEFAULT_FPS if review else 2.0
     numbers = [v for v in (fps, start, end, cut_padding) if v is not None]
     if any(isinstance(v, bool) or not math.isfinite(v) for v in numbers) or not 0 < fps <= 30 or cut_padding < 0:
         raise NTFError('sheet_parameters', '采样帧率须在 0–30 之间，窗口与剪点余量须为有限的非负秒数。')
@@ -83,7 +112,7 @@ def contact_sheet(source, *, output, fps=2.0, start=None, end=None, timeline=Non
     parsed = _read_timeline(timeline, info) if timeline else None
     windows = _windows(info, start, end, cuts, cut_padding, parsed)
     planned = sum(max(1, math.ceil((w['end_seconds'] - w['start_seconds']) * fps)) for w in windows)
-    if planned > MAX_FRAMES:
+    if not review and planned > MAX_FRAMES:
         raise NTFError('sheet_too_many_frames', f'本次约需 {planned} 帧，超过 {MAX_FRAMES}；降低 --fps 或缩小查看窗口。',
                        {'planned_frames': planned, 'limit': MAX_FRAMES})
     output = Path(output).expanduser().resolve()
@@ -91,38 +120,40 @@ def contact_sheet(source, *, output, fps=2.0, start=None, end=None, timeline=Non
         raise NTFError('output_exists', '选择一个空目录保存联系表，保留之前的查看记录。')
     if source.is_relative_to(output):
         raise NTFError('output_input_collision', '联系表目录不能包含源视频。')
-    output.mkdir(parents=True, exist_ok=True)
     quality = max(2, min(31, round(31 - jpeg_quality * 29 / 95)))
     font, small = _label_font(15), _label_font(13)
     scene_windows, _, cues = parsed if parsed else ({}, {}, [])
     result = {'video': str(source), 'media': {k: info.get(k) for k in ('duration_seconds', 'width', 'height', 'fps', 'has_audio')},
               'fps': fps, 'timeline': str(Path(timeline).expanduser().resolve()) if timeline else None,
               'windows': [], 'sheets': []}
+    rate_label = f'{fps:g} fps'
+    if review:
+        from .review_sheet import plan_review, prepare_images
+        clock, frames, details, meta = plan_review(source, info, fps=fps, start=start, end=end, scenes=scene_windows,
+                                                   adaptive=adaptive, changes=changes, events=events, budget=budget or 96)
+        result.update(meta)
+        if meta['mode'] == 'events':
+            result['fps'] = None
+            rate_label = 'event times'
+        else:
+            rate_label = f'scan {fps:g} fps'
+        windows = [{'label': meta['mode'], 'start_seconds': float(clock.start), 'end_seconds': float(clock.end)}]
+    output.mkdir(parents=True, exist_ok=True)
     sheet_number = 0
     work = Path(tempfile.mkdtemp(prefix='frames-', dir=output))
     try:
         for index, window in enumerate(windows, 1):
             frames_dir = work / f'w{index:03d}'
             frames_dir.mkdir()
-            span = window['end_seconds'] - window['start_seconds']
-            # Keep the first decoded frame of each sampling interval and label it with its own timestamp.
-            bucket = f'floor(t*{fps:g}+1e-6)'
-            select = f"select='isnan(prev_selected_t)+gte({bucket}-floor(prev_selected_t*{fps:g}+1e-6),1)'"
-            log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin',
-                                     '-ss', f"{window['start_seconds']:.6f}", '-t', f'{span:.6f}', '-i', str(source),
-                                     '-an', '-vf', f'{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
-                                     '-q:v', str(quality), str(frames_dir / 'f_%05d.jpg')], timeout=600).stderr
-            stamps = [float(v) for v in re.findall(r'Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)', log)]
-            files = sorted(frames_dir.glob('f_*.jpg'))
-            if not files or len(stamps) != len(files):
-                raise NTFError('sheet_no_frames', '该窗口没有解出可标注时间的画面；检查起止时间或源视频。',
-                               {'window': window, 'frames': len(files), 'timestamps': len(stamps)})
-            frames = []
-            for path, stamp in zip(files, stamps):
-                t = round(window['start_seconds'] + stamp, 3)
-                frames.append({'path': path, 'time_seconds': t,
-                               'scene_ids': [sid for sid, (a, b) in scene_windows.items() if a - 1e-6 <= t < b],
-                               'subtitle': next((text for a, b, text in cues if a - 1e-6 <= t < b), None)})
+            if review:
+                result['detail_sheets'] = prepare_images(clock, frames, details, frames_dir, output,
+                                                         cell_width, jpeg_quality, font)
+            else:
+                frames = _fixed_frames(source, window, fps, cell_width, quality, frames_dir)
+            for frame in frames:
+                t = frame['time_seconds']
+                frame['scene_ids'] = [sid for sid, (a, b) in scene_windows.items() if a - 1e-6 <= t < b]
+                frame['subtitle'] = next((text for a, b, text in cues if a - 1e-6 <= t < b), None)
             record = {**window, 'sheets': []}
             for first in range(0, len(frames), max_cells):
                 batch = frames[first:first + max_cells]
@@ -134,14 +165,22 @@ def contact_sheet(source, *, output, fps=2.0, start=None, end=None, timeline=Non
                 sheet = Image.new('RGB', (columns * (cell_w + gap) + gap, header_h + rows * (cell_h + label_h + gap) + gap), (24, 24, 24))
                 draw = ImageDraw.Draw(sheet)
                 draw.text((gap + 2, 5), f"{window['label']}  {window['start_seconds']:.2f}-{window['end_seconds']:.2f}s  "
-                          f"{fps:g} fps  part {first // max_cells + 1}", fill=(235, 235, 235), font=font)
+                          f"{rate_label}  part {first // max_cells + 1}", fill=(235, 235, 235), font=font)
                 for n, frame in enumerate(batch):
                     x = gap + (n % columns) * (cell_w + gap)
                     y = header_h + (n // columns) * (cell_h + label_h + gap)
                     with Image.open(frame['path']) as image:
                         sheet.paste(image.convert('RGB'), (x, y))
                     scenes = '/'.join(frame['scene_ids'])
-                    draw.text((x + 3, y + cell_h + 3), f"{frame['time_seconds']:.2f}s  {scenes}", fill=(255, 214, 102), font=small)
+                    caption = f"{frame['time_seconds']:.2f}s  {scenes}"
+                    if review:
+                        tags = [r for r in frame['reasons'] if r.startswith(('E', 'C'))]
+                        caption = f"{frame['time_seconds']:.3f}s  {scenes}  {' '.join(tags[:4])}".rstrip()
+                        if len(tags) > 4:
+                            caption += f' +{len(tags) - 4}'
+                        while draw.textlength(caption, font=small) > cell_w - 6:
+                            caption = caption[:-1]
+                    draw.text((x + 3, y + cell_h + 3), caption, fill=(255, 214, 102), font=small)
                 target = output / f'sheet_{sheet_number:03d}.jpg'
                 sheet.save(target, quality=jpeg_quality)
                 entry = {'path': str(target), 'window': window['label'],

@@ -17,3 +17,5 @@
 同一项目的 `generate`、`run`、`select`、`storyboard`、`plan`、`compose` 等写状态命令串行运行。要缩短远端等待，先用 `--submit-only` 提交一批，再用 `--poll-only` 取回；每次调用仍串行。项目文件的互斥与远端模型并发是两回事。
 
 素材版本、正式旁白、后期图解、合成清单和最终成片分别记录采用关系。重排、改字或响度处理可复用已有素材，不因此重复付费生成。
+
+返修后先定位被改的镜头和要保留的相邻状态。画面时间未变时，用 `ntf compare old.mp4 new.mp4 --at 12.4 --output DIR` 并排核对。重排、变速或重配音后，按各版时间表中的镜头 ID 和同一动作重新找时点，例如 `ntf compare old.mp4@12.4 new.mp4@15.1 --output DIR`。用 `sheet --events` 复查时，采用该版成片的事件秒数。`sheet --changes` 展示同一条视频内部的变化，跨版本核对要分别取图。

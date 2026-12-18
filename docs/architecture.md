@@ -36,7 +36,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
                      ▼
   film.compose / ntf compose ──▶ renders/：MP4、时间表、字幕
                      │
-  ntf sheet / compare / inspect --scan / preview / serve   审片
+  ntf sheet / compare / inspect --scan --changes / preview / serve   审片
                      │
           ntf normalize   交付前校准响度（仅单音轨成片）
 ```
@@ -101,10 +101,17 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 | `frames.py` | `frames` | 把采用的视频片段抽成 `000.jpg` 起编号的帧序列，供代码动画页面按需取帧 |
 | `synth.py` | `score` | 只用标准库合成乐器、音效与环境声；总线滤波、混音、母带与限幅交给 FFmpeg |
 | `sheet.py`、`compare.py`、`inspection.py` | `sheet`、`compare`、`inspect` | 按时间抽帧拼联系表；多画面并排、叠合与局部放大；探测、全量解码、冻结与低运动（可标有意停留）、剪点与镜长、黑场（区分全黑与深色有内容）与停顿检测（区分极低电平与全声道零样本）；倍频程平衡、重拍前凹陷与波形频谱图 |
+| `changes.py`、`review_frames.py`、`review_sheet.py` | `inspect --changes`、`sheet --adaptive/--changes/--events` | 按视频帧的显示时间定位，在长边最多 768 像素的画面上找变化，回到原帧裁切放大 |
 | `loudness.py` | `normalize` | 双遍 loudnorm；复制第一条视频，只处理第一条音轨 |
 | `preview.py`、`review_server.py` | `preview`、`serve` | 导出审阅页；本地服务支持拖动进度 |
 | `config.py` | `routes`、`config-init` | 读取路由配置、连接来源 |
 | `project.py`、`workflow.py`、`runner.py`、`usage.py` | `init`、`plan`、`run` 等 | 项目文件、计划生成、执行与登记 |
+
+### 如何选择审片画面
+
+固定间隔联系表用来观察节奏。自动选帧把查看机会分散到时间轴上，兼顾首尾、镜头起点和变化较大的时刻。局部对照优先选容易放大查看的区域。事件由人或 Agent 在独立备稿里指定，优先级高于自动选帧。即使两个状态看起来完全一样，也能对照预期检查是否漏掉了动作。
+
+变化分析按 16×16 像素分块。先比较 RGB 三通道中差异最大的通道，用强变化像素密度和块内平均色差找小目标和大面积换色。对较弱的变化用亮度结构相似度（SSIM）补查细线和字形。合并相邻变化块，裁区留一格边距。全画面变化较大时看全景。采样之间若一直没有明显变化，也会与较早的画面比较，捕捉逐渐积累的变化。报告给出的是两个观察时刻，实际变化可能发生在两者之间。
 
 ## 分发形态
 

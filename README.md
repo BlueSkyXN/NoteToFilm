@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.8.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.9.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 从仓库运行
 
@@ -110,6 +110,8 @@ ntf routes --config /path/to/routes.json
 Agent 维护材料与正式分镜；运行代码执行计划并登记实际结果。更改分镜后重新 `ntf plan`，再用 `ntf ready`／`ntf status` 查看受影响动作。只修改旁白时保留可复用画面；新候选与新成片保留旧版本。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 
 支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。内容事实、动作连续性、节奏与观看效果在导演及审片阶段核对：`ntf sheet` 按时间生成带镜头标注的联系表，供 Agent 查看全片、剪点和指定时段；`ntf inspect --scan` 标出冻结、黑场和静音区间。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
+
+长片可用 `ntf sheet film.mp4 --adaptive --budget 48 --output overview` 选取最多 48 个不同的源帧。图解中的节点、状态灯或数字变化很小，试用 `ntf sheet film.mp4 --changes --output details` 查看全景位置和前后放大图。已知某处应当出现什么时，用 `--events` 核对指定时点，即使那里没有检测到变化。需要 `render`，用法见[审片示例](docs/tutorial.md#4-看出片子哪里不对)。
 
 ## 开发、验证与打包
 

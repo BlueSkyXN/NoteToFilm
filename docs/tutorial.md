@@ -77,11 +77,30 @@ ntf install-info --require-audio --require-render --require-web
 
 ## 4. 看出片子哪里不对
 
-Agent 不能连续看片，靠这几样代替：
+先看全片，再挑容易漏掉的地方复查。把下文的 `FILM`、`TIMELINE` 换成同一版的成片和时间表，联系表每次用新目录。
 
 - `ntf inspect FILM --scan`：`freeze` 是完全不动，`low_motion` 是几乎不动的区间（字和标签在变、人和镜头没动也算），`pace` 给中位镜长、剪点和低运动占比（`low_motion_share`，含有意的停留）。对照 direct Skill 片型配方里的“节奏起点”。
-- `ntf sheet FILM --cuts --fps 8 --timeline TIMELINE`：逐帧看每个剪点和转场，找空白帧、混帧、接错的物件。
+- `ntf sheet FILM --cuts --fps 8 --timeline TIMELINE --output review/cuts` 在每个剪点和转场附近加密抽帧，找空白帧、混帧、接错的物件。
 - 声音：说话时配乐要比人声低 15 dB 以上，音效只给画面里发出声音的东西；量法见 compose Skill 的 `sound-mix.md`“检查”。听感要人用耳机确认。
+
+### 检查指示灯是否按时变色
+
+先选取最多 48 个源帧看长片，接着看 2 到 4 秒的局部变化。没有时间表时省略 `--timeline TIMELINE`。
+
+```bash
+ntf sheet FILM --adaptive --budget 48 --timeline TIMELINE --output review/overview
+ntf sheet FILM --changes --start 2 --end 4 --fps 8 --output review/detail
+```
+
+打开 `review/detail/sheet.json` 中 `detail_sheets` 列出的图片。每行左边标出位置，右侧两格或三格是同一区域在不同时刻的样子。只需坐标时用 `ntf inspect FILM --changes --start 2 --end 4 --fps 8`。
+
+如果指示灯一直没变，自动选帧可能只选中别处。已知指示灯应在第 2.4 秒变绿，可以把下面的内容存为 `review/events.json`。坐标以左上角为原点，用画面宽高的比例表示，依次为横坐标、纵坐标、宽、高。
+
+```json
+{"events":[{"time":2.4,"subject":"指示灯","expected":"绿灯亮，旧红灯熄灭","crop":[0.6,0.2,0.25,0.2]}]}
+```
+
+运行 `ntf sheet FILM --events review/events.json --output review/light`。打开 `events_001.jpg` 看黄框、前一状态、指定时刻和后一状态。把 `crop` 省去就只看全景。要查持续不到 0.25 秒的闪烁，缩小时间窗口，用固定间隔的高帧率联系表复查。取样范围和限制见[命令说明](../shared/commands.md)。
 
 改的时候先判断问题在哪一层（direct Skill 的常见做法有诊断表），只改那一层；旁白、时间轴不动时，前后两版可以直接并排比较。
 

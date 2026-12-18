@@ -33,6 +33,10 @@
 | 标出冻结、低运动、黑场和静音区间，统计剪点与镜长 | `ntf inspect FILE --scan [--timeline TIMELINE] [--hold 16.5-20] [--low-motion-seconds 1.5]` |
 | 看声音：频段平衡、重拍前的呼吸、波形与频谱图 | `ntf inspect FILE --audio-check [--drop 15 --beat-seconds 0.5] --output DIR` |
 | 按时间看视频的联系表 | `ntf sheet FILE --output DIR [--timeline TIMELINE] [--fps 2]` |
+| 定位画面变化，列出前后时刻和裁区 | `ntf inspect FILE --changes [--timeline TIMELINE] [--start 12 --end 16 --fps 8]` |
+| 长片概览，限制查看的源帧数 | `ntf sheet FILE --adaptive --budget 48 --output DIR [--timeline TIMELINE]` |
+| 看局部变化的全景位置和前后放大图 | `ntf sheet FILE --changes --start 12 --end 16 --output DIR` |
+| 按设计时点核对动作和文字 | `ntf sheet FILE --events events.json --output DIR [--adaptive]` |
 | 多个视频同时刻并排、候选图宫格 | `ntf compare A.mp4 B.mp4 --at 3 --at 9 --output DIR` / `ntf compare a.png b.png c.png --output DIR` |
 | 剪点两侧叠图核对位置 | `ntf compare prev.mp4@11.0 next.mp4@0.1 --overlay --output DIR` |
 | 局部放大查小字和细节 | `ntf compare clip.mp4@12.2 --crop 0.1,0.75,0.45,0.15 --cell-width 640 --output DIR` |
@@ -84,7 +88,28 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `inspect --expect-width W --expect-height H --expect-fps FPS --expect-duration SECONDS --duration-tolerance .1 --expect-audio yes`核对实际规格；`--audio-check`测量音量和响度。`--min-mean-dbfs`、`--max-peak-dbfs`控制静音和样本峰值判定，`--expect-loudness-lufs`及`--loudness-tolerance`控制整体响度判定。返回verification.checks；任何指定检查失败时退出码为2。无验收参数时只探测，不声明质量通过。
 
-`sheet` 把视频按时间抽帧排成 JPEG 网格，每格标注该帧的实际源时间；给出 `--timeline` 时同时标注镜头 ID，`sheet.json` 列出每帧对应的字幕。`--cuts` 只取每个剪点或转场前后 `--cut-padding` 秒，`--start/--end` 复看指定时段；单次最多约 600 帧，超出时降低 `--fps` 或缩小时段。输出目录须为空，以保留之前的查看记录。需要 render 依赖中的 Pillow。
+`sheet` 输出 JPEG 联系表和 `sheet.json`，每格标注实际帧时间。传 `--timeline` 时同时标注镜头 ID，JSON 里列出对应字幕。每次选空目录。默认每秒取 2 帧，单次最多约 600 帧。`--cuts` 单独看剪点或转场前后 `--cut-padding` 秒。`--start`、`--end` 选片内时段，含起点、不含终点。`sheet` 和 `inspect --changes` 都需要 render 依赖中的 Pillow。
+
+`inspect --changes` 在 `changes.items` 列出最多 100 组变化。每组有 `before_seconds`、`after_seconds`、镜头 ID、强变化像素占比、变化块占比和最多三个局部区域 `regions`。每个区域按 `[x, y, 宽, 高]` 给出 0–1 比例，可转成 `compare --crop` 的四个逗号分隔数。要定位同一帧，把 JSON 中完整的秒数传给 `compare --at`，图上的时间已取整到小数点后两位或三位。大面积变化只列前后帧。`--fps`、`--start`、`--end` 在 inspect 中只管变化分析，同时用 `--scan` 仍检查整片。变化提示不参与 `verification`。
+
+按需选下面的方式。自动选帧和事件取帧都能限定时段，和 `--cuts` 分开运行。
+
+- `sheet --adaptive` 保留窗口首尾，结合镜头起点、时间覆盖和画面变化选帧。`sheet --changes` 也会自动选帧，优先找局部细节，另出 `changes_*.jpg`，先看全景黄框，再看同一裁区的前后状态。相邻两组变化位置重合时会把中间帧也列在同一行。自动局部对照最多展示 `--budget` 一半的行数，`changes.omitted_regions` 统计已选变化中未放大的区域数。画面静止或主要是整屏运动时可能没有局部图。
+- `inspect --changes` 与自动选帧默认每秒扫描 6 次，`--fps` 大于 0 且不超过 30。每次最多 18,000 个扫描时点，另看窗口末帧。读 `changes.sampled_frames` 看实际扫描帧数，`detected_pairs`、`omitted_pairs` 分别是检测到和未列出的变化对数。相邻帧间的小变化会累计比较。极小、短暂或低对比度的内容仍需按已知时点复查。
+- `sheet --events FILE` 取每个指定时刻及前后各 0.25 秒正在显示的帧，超出窗口时取边界处的帧。即使画面没有变化也取。单用时不传 `--fps`，和 `--adaptive` 或 `--changes` 合用时先留事件。文件是独立的审片备稿，可放在项目的 `work/`，格式如下。
+
+```json
+{
+  "events": [
+    {"time": 2.4, "subject": "指示灯", "expected": "由灰变绿", "crop": [0.6, 0.2, 0.25, 0.2]},
+    {"time": 3.8, "subject": "提示框", "type": "disappear", "expected": "提示框消失，按钮仍可见"}
+  ]
+}
+```
+
+`events` 包含 1–600 项。每项只需 `time`，以被审文件首个显示帧为零点，单位秒，小于片长。可选的 `subject`、`type`、`expected` 作为审片说明原样记录。给出 `crop` 时，`events_*.jpg` 并排显示全景位置、前、当时、后三幅局部图。按文件顺序用 E1、E2 等对照 `sheet.json` 的 `events`，C1、C2 等对应自动选中的 `changes.items`。窗口外的事件不取，落在同一帧的时刻共用一格。`frame_times` 是实际帧的显示起点，可能早于请求时刻。
+
+这三种 `sheet` 模式的 `--budget` 限制不同源帧的总数（2–600，默认 96），`--max-cells` 控制每张全景联系表的格数。事件和必要边界超预算时，按 `details.required` 增大预算或缩小窗口。`sheet.json` 的 `selected_frames` 给出选中帧数，`sheets[].frames[]` 给出帧号、时刻和选取原因，`detail_sheets` 列出局部图及每行时点。自动模式的 `fps` 是分析频率，列出的画面间隔可能不同。
 
 用 `drawImage` 复制 Canvas 上的文字时，`--text-check` 和 `--text-scan` 按源矩形和目标缩放检查副本。画布可以复制自身。图片本身的文字需要看画面核对。
 

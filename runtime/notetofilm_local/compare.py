@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from fractions import Fraction
-import json
 import math
 import shutil
 import tempfile
@@ -12,6 +11,7 @@ from pathlib import Path
 from .errors import NTFError
 from .io import atomic_json
 from .media import probe, run_media_command
+from .review_frames import video_times
 
 MAX_INPUTS = 12
 MAX_TIMES = 10
@@ -52,36 +52,14 @@ def _crop(value):
 def _video_stills(source, info, moments, work, row):
     """Match presentation intervals, including variable-rate video and nonzero starting PTS."""
     stream = str(info['video_stream_index'])
-    probe_result = run_media_command(
-        ['ffprobe', '-v', 'error', '-select_streams', stream, '-show_entries',
-         'stream=time_base,start_pts,duration_ts:frame=best_effort_timestamp,duration,pkt_duration',
-         '-of', 'json', str(source)], timeout=300)
-    data = json.loads(probe_result.stdout)
-    frames = data.get('frames', [])
-    try:
-        ticks = [int(frame['best_effort_timestamp']) for frame in frames]
-        stream_info = data['streams'][0]
-        unit = Fraction(stream_info['time_base'])
-        first, last = ticks[0], ticks[-1]
-    except (KeyError, IndexError, ValueError, TypeError, ZeroDivisionError):
-        raise NTFError('compare_no_frame', '视频缺少可定位画面的时间戳。', {'input': str(source)}) from None
-    if unit <= 0 or any(b < a for a, b in zip(ticks, ticks[1:])):
-        raise NTFError('compare_no_frame', '视频帧的显示时间顺序无效。', {'input': str(source)})
-
-    duration = Fraction(str(info['duration_seconds']))
-    if stream_info.get('duration_ts') is not None:
-        duration = (int(stream_info.get('start_pts', first)) + int(stream_info['duration_ts']) - first) * unit
-    else:
-        last_duration = frames[-1].get('duration') or frames[-1].get('pkt_duration')
-        if last_duration and int(last_duration) > 0:
-            duration = (last - first + int(last_duration)) * unit
+    times, duration = video_times(source, info)
     indices = []
     for moment in moments:
         at = Fraction(str(moment))
         if not 0 <= at < duration:
             raise NTFError('compare_parameters', '取帧时刻须在视频时长内。', {
                 'input': str(source), 'requested_seconds': moment, 'duration_seconds': float(duration)})
-        indices.append(bisect_right(ticks, first + at / unit) - 1)
+        indices.append(bisect_right(times, float(at)) - 1)
     unique = sorted(set(indices))
     select = '+'.join(f'eq(n\\,{i})' for i in unique)
     pattern = work / f'{row}-%03d.png'
@@ -91,7 +69,7 @@ def _video_stills(source, info, moments, work, row):
     files = {index: work / f'{row}-{n:03d}.png' for n, index in enumerate(unique)}
     if any(not path.is_file() for path in files.values()):
         raise NTFError('compare_no_frame', '未能解码指定视频帧。', {'input': str(source)})
-    return [(files[i], float((ticks[i] - first) * unit)) for i in indices]
+    return [(files[i], times[i]) for i in indices]
 
 
 def _crop_frame(frame, region):
