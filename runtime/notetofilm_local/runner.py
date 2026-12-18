@@ -137,15 +137,20 @@ def _prepare_manifest(project, manifest):
     return manifest
 
 
-def compose_project(project, manifest, render=True, attempt_id=None, stems=False):
+def compose_project(project, manifest, render=True, attempt_id=None, stems=False, *, manifest_path=None):
     from .compose import compose
     rid = "r_" + uuid.uuid4().hex[:12]
     output_dir = project.root / "renders" / rid
     output_dir.mkdir(parents=True)
     resolved = project.resolve(manifest)
     resolved = _prepare_manifest(project, resolved)
-    atomic_json(output_dir / "inputs.json", {"project": project.document, "storyboard": project.storyboard,
-                                              "selection": project.state["selection"], "manifest": resolved})
+    snapshot = {"project": project.document, "storyboard": project.storyboard,
+                "selection": project.state["selection"], "manifest": resolved}
+    if manifest_path is not None:
+        source = Path(manifest_path).resolve()
+        if source.is_relative_to(project.root):
+            snapshot["manifest_path"] = source.relative_to(project.root).as_posix()
+    atomic_json(output_dir / "inputs.json", snapshot)
     result = compose(project.root, resolved, output_dir, render=render, stems=stems)
     normalized = {}
     for key, value in result.items():

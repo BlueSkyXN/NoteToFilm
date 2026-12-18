@@ -90,8 +90,19 @@ class SourceDeliveryTests(unittest.TestCase):
                 self.assertTrue(all((Path(path) / 'SKILL.md').is_file()
                                     for path in locator['skill_locations'].values()))
                 self.assertNotIn('local/bin/ntf', text)
+            for relative in ('notetofilm-direct/references/routes/investment.md',
+                             'notetofilm-compose/references/review/focus.md',
+                             'notetofilm-workflow/assets/handoff.template.md'):
+                self.assertTrue((Path(installed['skills_dir']) / relative).is_file(), relative)
 
             rendered = json.loads(self.execute(command, 'compose', project, '--manifest', manifest_path))
+            trace = json.loads(self.execute(command, 'trace', project, '--render', rendered['id'], '--at', '0.5'))
+            self.assertTrue(trace['rendered'])
+            self.assertEqual(trace['edit_manifest'], {'path': 'compose.json', 'exists': True})
+            still, = trace['scenes']
+            self.assertEqual(still['visuals'][0]['path'], 'assets/fixture-image.png')
+            self.assertEqual(still['audio']['path'], 'assets/fixture-tone-a.wav')
+            self.assertEqual(still['subtitles']['path'], 'assets/fixture-captions.srt')
             video = project / rendered['video_path']
             self.assertTrue(video.is_file())
             inspected = json.loads(self.execute(

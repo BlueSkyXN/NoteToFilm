@@ -17,12 +17,12 @@ description: "从材料制作完整视频，或跨阶段修改、继续已有视
 
 首次运行或切换环境时核对[本机入口](references/runtime.md)。同一环境、版本已确认的公共说明可复用，操作时只查[命令](references/commands.md)和[项目格式](references/project-format.md)里的相关部分。按客户端或安装器提供的位置找技能。
 
-已有 NTF 项目先看 `ntf status PROJECT` 和实际文件。确认当前采用的素材、可编辑源、交付文件及对应时间表，尤其注意渲染后另加的字幕、混音或拼接。需要新项目时用 `ntf init PROJECT --title TITLE`。
+接着跑任务用 `ntf status PROJECT` 看当前依赖。按成片返修用 `ntf trace PROJECT` 查历史版本，再按[版本与修改入口](references/revision.md)找到当时的时间表、素材与可编辑源。需要新项目时用 `ntf init PROJECT --title TITLE`。
 
 - **分镜驱动**。用 `ntf storyboard` 保存正式分镜，再 `ntf plan PROJECT`，按 `ntf ready PROJECT` 和 `ntf run` 执行动作。由旁白定片长时可先 `ntf run PROJECT --kind audio`，再 `ntf timing PROJECT --apply` 并重新计划。
 - **独立素材或自写工程**。可先用 `ntf generate` 取得候选，或复用现有媒体和脚本。按实际配音与选片窗口更新清单，用 `ntf compose PROJECT --manifest FILE` 合成。沿用项目已有的正文和时间线来源，避免重复维护。需要自定义动作依赖时可用 `ntf plan PROJECT --file FILE`。
 
-材料缺口交给 prepare，叙事和镜头选择交给 direct。按需使用 image、video、audio、compose。声音取自原片、配音还是混音，文字由哪一层负责，落实到实际请求和合成清单。创作方法可以组合、替换或自行设计。
+材料缺口交给 prepare。创作交给 direct，从本次用途推出不能丢的结果，再决定沿用、改编或重新构思。按需使用 image、video、audio、compose。声音取自原片、配音还是混音，文字由哪一层负责，落实到实际请求和合成清单。创作方法可以组合、替换或自行设计。
 
 ## 执行、修改与交付
 

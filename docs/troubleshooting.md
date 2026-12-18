@@ -114,6 +114,8 @@
 
 | code | 原因 | 处理 |
 |---|---|---|
+| `trace_parameters`、`trace_render_missing`、`trace_no_match` | 没有指定正确的版本或时间窗口 | 先用 `ntf trace PROJECT` 核对版本，再加 `--render ID` 对镜头表。结束秒数不属于该镜头 |
+| `trace_timeline_missing`、`trace_input_invalid`、`trace_mismatch` | 时间表缺失，或快照与登记的镜头、素材不匹配 | 恢复同一版本的 `timeline.json` 和 `inputs.json`，不要把当前选片填回历史版本 |
 | `sheet_parameters`、`review_parameters` | 时段、帧率或选帧方式冲突 | 用片内秒数，结束晚于开始。剪点用 `--cuts` 单独看。只按事件取帧时省去 `--fps` |
 | `sheet_events` | 事件备稿有误或窗口内没有事件 | 核对 `events[].time` 与当前成片的起止秒数，`crop` 用 0–1 比例，见[示例](tutorial.md#4-看出片子哪里不对) |
 | `sheet_budget` | 指定事件和窗口边界放不下 | 按 `details.required` 调大 `--budget`，超过 600 则分段 |
@@ -121,6 +123,8 @@
 | `review_decode` | 源视频解码不完整、画幅改变或 FFmpeg 缺少输出编码器 | 用 `inspect --decode` 核查，查看 `details.stderr`。画幅改变时分段检查，精简版 FFmpeg 确认支持 ppm |
 
 ## 不算错误、但值得注意
+
+- `trace` 的 `inputs.exists` 为假时，只能查到镜头窗口。素材的 `exists` 为假时，按快照相对路径找回原件。
 
 - `inspect --scan` 报告的冻结、低运动、黑场和静音只是提示。静态画面和有意停留同样会出现，结合设计判断。
 - `web-render --grain` 会让文件大幅变大：实测一段 7 秒 720p 画面从 42 KB 变成约 57 MB，合成重新编码后仍约 28 MB。用法见 compose Skill 的 `motion-craft.md` 第 9 节。
