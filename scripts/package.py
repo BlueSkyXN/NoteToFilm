@@ -60,7 +60,7 @@ def included_files(root: Path) -> list[Path]:
 
 def check_components(root: Path) -> dict:
     manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
-    if manifest.get("$schema") != SCHEMA or manifest.get("name") != "notetofilm-local":
+    if manifest.get("$schema") != SCHEMA or manifest.get("name") != "notetofilm-cli":
         raise ValueError("Unexpected plugin manifest")
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     if project["name"] != manifest["name"] or project["version"] != manifest["version"]:
@@ -84,8 +84,11 @@ def check_components(root: Path) -> dict:
         if '"ntf_command"' in (skill / "references/runtime.md").read_text(encoding="utf-8"):
             raise ValueError(f"Installed runtime locator found in source package: {skill.name}")
     for name in ("__init__.py", "__main__.py", "cli.py"):
-        if not (root / "runtime/notetofilm_local" / name).is_file():
+        if not (root / "runtime/notetofilm_cli" / name).is_file():
             raise ValueError(f"Missing runtime source: {name}")
+    for name in ("__init__.py", "__main__.py"):
+        if not (root / "runtime/notetofilm_local" / name).is_file():
+            raise ValueError(f"Missing Python compatibility entry: {name}")
     return manifest
 
 

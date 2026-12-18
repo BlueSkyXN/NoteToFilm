@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
-from notetofilm_local.errors import NTFError
-from notetofilm_local.inspection import scan_media
-from notetofilm_local.media import probe, run_media_command
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.inspection import scan_media
+from notetofilm_cli.media import probe, run_media_command
 
 
 def ffmpeg(*args):
@@ -62,12 +62,12 @@ class ReviewToolTests(unittest.TestCase):
             return result
 
         # Reproduce the FFmpeg 6 log format on newer builds as well.
-        with patch("notetofilm_local.inspection.run_media_command", side_effect=log_without_filter_instances):
+        with patch("notetofilm_cli.inspection.run_media_command", side_effect=log_without_filter_instances):
             self.assertEqual(scan_media(clip, info)["silence"], scan["silence"])
 
     def test_compare_board_grid_overlay_and_crop(self):
         from PIL import Image
-        from notetofilm_local.compare import compare_board
+        from notetofilm_cli.compare import compare_board
         a, b = self.root / "a.png", self.root / "b.png"
         Image.new("RGB", (320, 180), (200, 40, 40)).save(a)
         Image.new("RGB", (320, 180), (40, 40, 200)).save(b)
@@ -102,7 +102,7 @@ class ReviewToolTests(unittest.TestCase):
 
     def test_compare_displays_the_frame_covering_each_time(self):
         from PIL import Image
-        from notetofilm_local.compare import compare_board
+        from notetofilm_cli.compare import compare_board
         video = self.root / "cut.mp4"
         ffmpeg("-f", "lavfi", "-i", "color=red:s=160x90:r=10:d=0.5", "-f", "lavfi", "-i",
                "color=blue:s=160x90:r=10:d=0.5", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
@@ -120,7 +120,7 @@ class ReviewToolTests(unittest.TestCase):
             self.assertEqual(error.exception.code, "compare_parameters")
 
     def test_compare_uses_variable_presentation_intervals_from_first_frame(self):
-        from notetofilm_local.compare import compare_board
+        from notetofilm_cli.compare import compare_board
         video = self.root / "variable.mkv"
         ffmpeg("-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=1", "-vf",
                "setpts=PTS+2/TB+if(gte(N\\,5)\\,0.7/TB\\,0)", "-fps_mode", "vfr", "-c:v", "libx264", video)
@@ -129,7 +129,7 @@ class ReviewToolTests(unittest.TestCase):
 
     def test_compare_preserves_geometry_in_grid_and_overlay_and_checks_pixel_crop(self):
         from PIL import Image, ImageDraw
-        from notetofilm_local.compare import compare_board
+        from notetofilm_cli.compare import compare_board
         wide, tall = self.root / "wide.png", self.root / "tall.png"
         Image.new("RGB", (320, 180)).save(wide)
         shape = Image.new("RGB", (180, 320))
@@ -148,8 +148,8 @@ class ReviewToolTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "compare_parameters")
 
     def test_usage_counts_attempts_media_seconds_and_adoption(self):
-        from notetofilm_local.project import Project, init_project
-        from notetofilm_local.workflow import usage
+        from notetofilm_cli.project import Project, init_project
+        from notetofilm_cli.workflow import usage
         root = self.root / "project"
         init_project(root, "usage fixture")
         state_path = root / "state.json"
@@ -177,10 +177,10 @@ class ReviewToolTests(unittest.TestCase):
     def test_usage_tracks_transport_registration_and_completed_path_references(self):
         from PIL import Image
         from test_company_protocols import MockHTTP, route
-        from notetofilm_local.cli import add_request
-        from notetofilm_local.project import init_project
-        from notetofilm_local.runner import compose_project, run
-        from notetofilm_local.workflow import usage
+        from notetofilm_cli.cli import add_request
+        from notetofilm_cli.project import init_project
+        from notetofilm_cli.runner import compose_project, run
+        from notetofilm_cli.workflow import usage
         project = init_project(self.root / "film")
         fixture_route = route("openai-images", "image")
         fixture_route["connection"]["auth"] = {"type": "none"}
@@ -189,7 +189,7 @@ class ReviewToolTests(unittest.TestCase):
         Image.new("RGB", (160, 90), "green").save(picture)
         result = {"data": [{"b64_json": base64.b64encode(picture.read_bytes()).decode()}]}
         http = MockHTTP(result, TimeoutError(), {"error": {"code": "bad_request", "message": "invalid input"}})
-        with patch("notetofilm_local.adapters.base.build_opener", return_value=http):
+        with patch("notetofilm_cli.adapters.base.build_opener", return_value=http):
             for aid, options in (("invalid", {"output": {"count": 9}}),
                                  ("registered", {"select_index": 1}), ("uncertain", {}), ("rejected", {})):
                 add_request(project, {"action_id": aid, "kind": "image", "prompt": "paper boat", **options})
@@ -232,9 +232,9 @@ class ReviewToolTests(unittest.TestCase):
         self.assertEqual(json.loads(status)["usage"]["routes"][0]["used_in_renders"], 1)
 
     def test_usage_preserves_route_history_and_unknown_legacy_evidence(self):
-        from notetofilm_local.io import atomic_json
-        from notetofilm_local.project import init_project
-        from notetofilm_local.workflow import usage
+        from notetofilm_cli.io import atomic_json
+        from notetofilm_cli.project import init_project
+        from notetofilm_cli.workflow import usage
         project = init_project(self.root / "history")
         with project.transaction() as state:
             for tid, kind, model in (("old", "image", "first"), ("new", "image", "second"), ("clip", "video", "second")):

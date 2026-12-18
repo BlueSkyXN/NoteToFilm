@@ -19,10 +19,10 @@ NoteToFilm 自有内容以 GPL-3.0-or-later 发布，见 [LICENSE](LICENSE)。�
 | `.agents/skills/notetofilm-compose/references/sound-mix.md` 的时间规则 | references/sound.md 的时间规则（转场声最响处对准切点、声音先行与延续）；音效命令与预混脚本为本项目编写 |
 | `.agents/skills/notetofilm-compose/references/delivery.md` 的审片记录与独立审片 | references/review.md 的审片记录格式与独立审片做法 |
 | `.agents/skills/notetofilm-direct/references/formats.md` 的“数据爆点”“片头、落版与金句” | references/formats.md 中 D、E、G 三类用途的结构与坑 |
-| `runtime/notetofilm_local/data/text_hook.js` | scripts/lib/text-hook.mjs 的页面内文字位置记录 |
-| `runtime/notetofilm_local/web_render.py` | `render(t)` 页面约定、浏览器启动参数、确定性比对、子帧平均、超采样与颗粒的做法（以 Python 与 FFmpeg 重写） |
-| `runtime/notetofilm_local/synth.py`（2b9a893） | scripts/lib/synth.mjs 的乐器配方、和弦与音阶表、session 接口（节奏、总线、侧链、共享混响）与 Freeverb 调音，以 Python 标准库与 FFmpeg 重写 |
-| `runtime/notetofilm_local/inspection.py` 的倍频程平衡、重拍前凹陷与有意停留（2b9a893） | scripts/audio.mjs check 的倍频程能量、drop 呼吸量与提示阈值，scripts/inspect.mjs 的 HOLDS 判定（前后放宽 0.35 秒），以 FFmpeg 测量重写 |
+| `runtime/notetofilm_cli/data/text_hook.js` | scripts/lib/text-hook.mjs 的页面内文字位置记录 |
+| `runtime/notetofilm_cli/web_render.py` | `render(t)` 页面约定、浏览器启动参数、确定性比对、子帧平均、超采样与颗粒的做法（以 Python 与 FFmpeg 重写） |
+| `runtime/notetofilm_cli/synth.py`（2b9a893） | scripts/lib/synth.mjs 的乐器配方、和弦与音阶表、session 接口（节奏、总线、侧链、共享混响）与 Freeverb 调音，以 Python 标准库与 FFmpeg 重写 |
+| `runtime/notetofilm_cli/inspection.py` 的倍频程平衡、重拍前凹陷与有意停留（2b9a893） | scripts/audio.mjs check 的倍频程能量、drop 呼吸量与提示阈值，scripts/inspect.mjs 的 HOLDS 判定（前后放宽 0.35 秒），以 FFmpeg 测量重写 |
 | `.agents/skills/notetofilm-direct/references/styles/` 中的 minimal-ui、terminal-ascii、one-line、particle-field 四个风格文件（2b9a893） | 风格库对应文件的主体；声音一节改写为 `ntf score`，补充「在 NoteToFilm 中制作」与本项目实验中的做法 |
 | `.agents/skills/notetofilm-direct/references/styles/` 中的 art-deco、cel-anime-80s、cinematic-title、comic-pop、concept-morph、crayon-storybook、crt-vhs、dark-keynote、flat-vector、generative-geometry、glass-material、glitch-digital、guochao、hologram-hud、illuminated-manuscript、ink-wash、kinetic-brutalist、liquid-shader、mixed-media-era、painterly、paper-cut、pixel-diorama、pixel-game、risograph-print、rubber-hose、shadow-puppet、soft-3d-toy、soft-organic、stained-glass、synthwave-neon、tilt-shift-miniature、ukiyo-e 三十二个风格文件（2b9a893） | 风格库对应文件的主体；删去上游的“技术路线”，声音一节改写为 `ntf score` 与授权曲目的写法，补充「人物造型与表演」、生图风格段和「在 NoteToFilm 中制作」，部分文件补充本项目的实测 |
 | `.agents/skills/notetofilm-compose/references/sound-mix.md` 的“代码合成配乐”（2b9a893） | references/sound.md 第 1 档内置合成的接口说明、低频控制、侧链与混音建议、检查方法和声音默认味 |

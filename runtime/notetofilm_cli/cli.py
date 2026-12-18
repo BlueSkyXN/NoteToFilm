@@ -19,7 +19,7 @@ from .project import Project, init_project
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="ntf", description="NoteToFilm CLI: local video projects, model routes, media processing and delivery")
+    p = argparse.ArgumentParser(prog="ntf", description="NoteToFilm CLI: video projects, model routes, media processing and delivery")
     p.add_argument("--version", action="version", version=f"NoteToFilm CLI {__version__}")
     commands = p.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", help="Create a local project")
@@ -380,7 +380,7 @@ def dispatch(args):
         marker = Path(sys.prefix).parent/'installation.json'
         if marker.is_file():
             installed = read_json(marker)
-            if installed.get('plugin') == 'notetofilm-local':
+            if installed.get('plugin') in ('notetofilm-cli', 'notetofilm-local'):
                 result['ntf_command'] = installed.get('ntf_command')
         checks = []
         if args.require_audio:

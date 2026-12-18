@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.frames import extract_frames
-from notetofilm_local.project import init_project
-from notetofilm_local.timing import export_timing_js
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.frames import extract_frames
+from notetofilm_cli.project import init_project
+from notetofilm_cli.timing import export_timing_js
 
 ROOT = Path(__file__).resolve().parents[2]
 STARTER = ROOT / '.agents/skills/notetofilm-compose/assets/code-animation'
@@ -68,7 +68,7 @@ class HybridKitTests(unittest.TestCase):
         self.project.put_storyboard({'schema_version': 1, 'planned_total_seconds': 6, 'scenes': [
             {'id': 'a', 'narration': '', 'planned_window': {'start': 0, 'end': 3}},
             {'id': 'b', 'narration': '这个问题', 'narration_start_seconds': .5, 'planned_window': {'start': 3, 'end': 6}}]})
-        from notetofilm_local.project import Project
+        from notetofilm_cli.project import Project
         result = export_timing_js(Project(self.project.root), 'animation/film/timing.js')
         self.assertEqual((result['scenes'], result['words'], result['scenes_without_words']), (2, 2, []))
         text = (self.project.root / 'animation/film/timing.js').read_text(encoding='utf-8')
@@ -103,11 +103,11 @@ class HybridKitTests(unittest.TestCase):
         self.assertIn('window.render = ', (STARTER / 'hybrid.js').read_text(encoding='utf-8'))
         sample = (STARTER / 'film-timing.js').read_text(encoding='utf-8')
         self.assertIn('export function W(', sample)
-        from notetofilm_local.timing import _TIMING_JS_HELPERS
+        from notetofilm_cli.timing import _TIMING_JS_HELPERS
         self.assertTrue(sample.endswith(_TIMING_JS_HELPERS), '骨架里的时间表示例要和 timing --js 导出的函数一致')
 
     def test_phrase_times_start_at_a_word(self):
-        from notetofilm_local.timing import _TIMING_JS_HELPERS
+        from notetofilm_cli.timing import _TIMING_JS_HELPERS
         module = ('export const TL = {"dur": 4, "scenes": [{"id": "a", "start": 0, "dur": 4, "voice": 0, "words": '
                   '[["功能", 0.2], ["齐全", 0.6], ["能", 1.0], ["用", 1.2], ["取件", 2.0], ["码", 2.4], ["120 个", 3.0]]}]};\n'
                   + _TIMING_JS_HELPERS)

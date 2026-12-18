@@ -4,7 +4,7 @@
 
 ## 1. 安装并检查
 
-按[安装说明](../README.md#开始使用-ntf)选择独立安装或可编辑安装。下面的 `ntf` 可换成安装器返回的 `ntf_command`，也可在装有该包的环境中换成 `python -m notetofilm_local`。本例会用到配音、图文和网页动画，先检查所需依赖。
+按[安装说明](../README.md#开始使用-ntf)选择独立安装或可编辑安装。下面的 `ntf` 可换成安装器返回的 `ntf_command`，也可在装有该包的环境中换成 `python -m notetofilm_cli`。本例会用到配音、图文和网页动画，先检查所需依赖。
 
 ```bash
 ntf install-info --require-audio --require-render --require-web

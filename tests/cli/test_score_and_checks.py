@@ -13,11 +13,11 @@ from array import array
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
-from notetofilm_local import synth
-from notetofilm_local.errors import NTFError
-from notetofilm_local.inspection import inspect_media, scan_media
-from notetofilm_local.media import probe
-from notetofilm_local.project import init_project
+from notetofilm_cli import synth
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.inspection import inspect_media, scan_media
+from notetofilm_cli.media import probe
+from notetofilm_cli.project import init_project
 
 SCORE = """
 DUR = 3

@@ -11,13 +11,13 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from notetofilm_local.cli import main
-from notetofilm_local.config import connection_environment
-from notetofilm_local.errors import NTFError
-from notetofilm_local.io import atomic_json
-from notetofilm_local.project import init_project
-from notetofilm_local.runner import run
-from notetofilm_local.workflow import save_plan
+from notetofilm_cli.cli import main
+from notetofilm_cli.config import connection_environment
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.io import atomic_json
+from notetofilm_cli.project import init_project
+from notetofilm_cli.runner import run
+from notetofilm_cli.workflow import save_plan
 
 class ControlledRunnerTests(unittest.TestCase):
     def setUp(self):
@@ -36,10 +36,10 @@ class ControlledRunnerTests(unittest.TestCase):
                 kind=result['job']['kind'];path=directory/('fixture.mp4' if kind=='video' else 'fixture.png');path.write_bytes(b'fixture')
                 return [{'kind':kind,'path':str(path)}]
         for target,kwargs in [
-            ('notetofilm_local.adapters.get_adapter',{'return_value':Adapter()}),
-            ('notetofilm_local.config.resolve_route',{'return_value':{'model':'fixture','adapter':'fixture','connection':{}}}),
-            ('notetofilm_local.capabilities.check_request',{}),
-            ('notetofilm_local.media.probe',{'side_effect':lambda p:{'kind':'video' if str(p).endswith('.mp4') else 'image','duration_seconds':1,'width':160,'height':90}})]:
+            ('notetofilm_cli.adapters.get_adapter',{'return_value':Adapter()}),
+            ('notetofilm_cli.config.resolve_route',{'return_value':{'model':'fixture','adapter':'fixture','connection':{}}}),
+            ('notetofilm_cli.capabilities.check_request',{}),
+            ('notetofilm_cli.media.probe',{'side_effect':lambda p:{'kind':'video' if str(p).endswith('.mp4') else 'image','duration_seconds':1,'width':160,'height':90}})]:
             patcher=patch(target,**kwargs);patcher.start();self.addCleanup(patcher.stop)
         save_plan(self.project,{'actions':[{'id':f'{sid}.{kind}','scene_id':sid,'kind':kind,'needs':[],
             'request':{'mode':'text_to_video' if kind=='video' else 'text_to_image','prompt':'Fixture'},
@@ -120,8 +120,8 @@ class ProductionCLITests(unittest.TestCase):
             self.call('settings',project,'--rate=+0%')
             self.call('timing',project,'--apply','--lead-seconds','.2','--tail-seconds','.6','--min-seconds','2','--max-seconds','15')
             original=(project/'storyboard.json').read_bytes()
-            from notetofilm_local.timing import narration_timing
-            from notetofilm_local.project import Project
+            from notetofilm_cli.timing import narration_timing
+            from notetofilm_cli.project import Project
             with self.assertRaises(NTFError):narration_timing(Project(project),apply=True,max_seconds=1)
             self.assertEqual((project/'storyboard.json').read_bytes(),original)
             self.call('plan',project)

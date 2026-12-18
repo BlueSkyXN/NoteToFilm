@@ -12,8 +12,8 @@ __pycache__/
 *.egg-info/
 build/
 dist/
-!runtime/notetofilm_local/data/
-!runtime/notetofilm_local/data/models.json
+!runtime/notetofilm_cli/data/
+!runtime/notetofilm_cli/data/models.json
 **/*.private.*
 **/*.local.*
 **/private/

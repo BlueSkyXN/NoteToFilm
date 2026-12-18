@@ -12,10 +12,10 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from notetofilm_local.adapters import get_adapter
-from notetofilm_local.capabilities import check_request, request_parameters
-from notetofilm_local.config import default_config, list_routes, load_config, resolve_route
-from notetofilm_local.errors import NTFError
+from notetofilm_cli.adapters import get_adapter
+from notetofilm_cli.capabilities import check_request, request_parameters
+from notetofilm_cli.config import default_config, list_routes, load_config, resolve_route
+from notetofilm_cli.errors import NTFError
 
 ROOT = Path(__file__).resolve().parents[2]
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")

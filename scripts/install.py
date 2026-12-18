@@ -18,7 +18,10 @@ import uuid
 import venv
 
 
-PLUGIN_NAME = "notetofilm-local"
+PLUGIN_NAME = "notetofilm-cli"
+LEGACY_PLUGIN = "notetofilm-local"
+MODULE = "notetofilm_cli"
+LEGACY_MODULE = "notetofilm_local"
 SKILL_NAMES = (
     "notetofilm-workflow", "notetofilm-prepare", "notetofilm-direct",
     "notetofilm-image", "notetofilm-video", "notetofilm-audio",
@@ -57,7 +60,7 @@ def owned_target(path: Path, marker: Path, upgrade: bool) -> None:
         record = json.loads((path / marker).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise InstallError(f"Existing directory is not an installation of this plugin: {path}") from None
-    if record.get("plugin") != PLUGIN_NAME:
+    if record.get("plugin") not in (PLUGIN_NAME, LEGACY_PLUGIN):
         raise InstallError(f"Existing directory belongs to another installation: {path}")
     if not upgrade:
         raise InstallError(f"Plugin is already installed at {path}; use --upgrade to replace this installation")
@@ -75,6 +78,18 @@ def ignore_generated(_path: str, names: list[str]) -> set[str]:
     return {name for name in names if name in {"__pycache__", ".pytest_cache", ".DS_Store"}
             or name.endswith((".pyc", ".pyo")) or name.lower() in local_names
             or any(fnmatch.fnmatch(name.lower(), pattern) for pattern in patterns)}
+
+
+def runtime_sources() -> list[Path]:
+    """安装入口与兼容层作为同一个版本交付。"""
+    sources = [SOURCE_ROOT / "runtime" / name for name in (MODULE, LEGACY_MODULE)]
+    for source in sources:
+        reject_source_symlinks(source)
+        required = ("__init__.py", "__main__.py", "cli.py") if source.name == MODULE else ("__init__.py", "__main__.py")
+        for name in required:
+            if not (source / name).is_file():
+                raise InstallError(f"Runtime source is incomplete: {source.name}/{name}")
+    return sources
 
 
 def run_checked(args: list[str], label: str) -> str:
@@ -137,7 +152,7 @@ def write_runtime_reference(skill: Path, command: Path, python: Path, locations:
         "plugin": PLUGIN_NAME,
         "version": version,
         "ntf_command": str(command),
-        "python_module_argv": [str(python), "-I", "-m", "notetofilm_local"],
+        "python_module_argv": [str(python), "-I", "-m", "notetofilm_cli"],
         "skill_locations": locations,
     }
     text = "# 已安装的本机入口\n\n使用下面的实际位置。调用时把命令与参数作为独立参数传入。\n\n```json\n"
@@ -148,13 +163,13 @@ def write_runtime_reference(skill: Path, command: Path, python: Path, locations:
 
 def write_metadata(directory: Path, version: str, extras: dict) -> None:
     directory.mkdir()
-    metadata = f"Metadata-Version: 2.1\nName: notetofilm-local\nVersion: {version}\nRequires-Python: >=3.11\n"
+    metadata = f"Metadata-Version: 2.1\nName: notetofilm-cli\nVersion: {version}\nRequires-Python: >=3.11\n"
     for extra, requirements in extras.items():
         metadata += f'Provides-Extra: {extra}\n'
         metadata += ''.join(f'Requires-Dist: {requirement}; extra == "{extra}"\n' for requirement in requirements)
     (directory/'METADATA').write_text(metadata,encoding='utf-8')
-    (directory/'INSTALLER').write_text('notetofilm-local-isolated-installer\n',encoding='utf-8')
-    (directory/'entry_points.txt').write_text('[console_scripts]\nntf = notetofilm_local.cli:main\n',encoding='utf-8')
+    (directory/'INSTALLER').write_text('notetofilm-cli-isolated-installer\n',encoding='utf-8')
+    (directory/'entry_points.txt').write_text('[console_scripts]\nntf = notetofilm_cli.cli:main\n',encoding='utf-8')
     (directory/'RECORD').write_text('',encoding='utf-8')
 
 
@@ -176,39 +191,49 @@ def update_runtime_code(runtime_dir: Path, command: Path, shortcut: Path | None)
     purelib=Path(location['purelib']).resolve()
     if not purelib.is_relative_to(runtime_dir.resolve()) or Path(location['prefix']).resolve() != (runtime_dir/'venv').resolve():
         raise InstallError('The interpreter does not belong to this runtime directory.')
-    installed=purelib/'notetofilm_local'
-    if not installed.is_dir() or installed.is_symlink(): raise InstallError('The owned runtime package is missing or is a symlink.')
+    migrating = record["plugin"] == LEGACY_PLUGIN
+    previous = LEGACY_MODULE if migrating else MODULE
+    installed = [purelib / previous]
+    if not migrating and os.path.lexists(purelib / LEGACY_MODULE):
+        installed.append(purelib / LEGACY_MODULE)
+    if any(p.is_symlink() or not p.is_dir() for p in installed):
+        raise InstallError("The owned runtime package is missing or is a symlink.")
+    if migrating and (os.path.lexists(purelib / MODULE) or any(purelib.glob(f"{MODULE}-*.dist-info"))):
+        raise InstallError("旧环境中已有单独的 notetofilm-cli 安装，请先核对运行目录。")
     manifest=json.loads((SOURCE_ROOT/'plugin.json').read_text())
     project=tomllib.loads((SOURCE_ROOT/'pyproject.toml').read_text())['project']
-    if manifest.get('name') != PLUGIN_NAME or project['version'] != manifest['version']:
+    if manifest.get('name') != PLUGIN_NAME or project.get('name') != PLUGIN_NAME or project['version'] != manifest['version']:
         raise InstallError('Source package identity or version is inconsistent.')
     version=manifest['version']
-    source=SOURCE_ROOT/'runtime/notetofilm_local'
-    reject_source_symlinks(source)
-    for name in ('__init__.py','__main__.py','cli.py'):
-        if not (source/name).is_file(): raise InstallError('Source runtime is incomplete.')
-    old_metadata=list(purelib.glob('notetofilm_local-*.dist-info'))
+    sources = runtime_sources()
+    old_metadata=list(purelib.glob(f'{previous}-*.dist-info'))
     if any(p.is_symlink() or not p.is_dir() for p in old_metadata):
         raise InstallError('Package metadata must be real directories.')
-    new_metadata=purelib/f'notetofilm_local-{version}.dist-info'
+    new_metadata=purelib/f'notetofilm_cli-{version}.dist-info'
     backup=runtime_dir/'code-backups'/('code_'+uuid.uuid4().hex[:12])
     installed_new=[];moved=[]
     with tempfile.TemporaryDirectory(prefix='.ntf-code-update-',dir=purelib) as temporary:
         staging=Path(temporary)
-        shutil.copytree(source,staging/'new-package',ignore=ignore_generated)
+        for source in sources:
+            shutil.copytree(source, staging / source.name, ignore=ignore_generated)
         write_metadata(staging/'new-metadata',version,project.get('optional-dependencies',{}))
         old=staging/'previous';old.mkdir()
         (old/'installation.json').write_bytes(previous_marker)
         try:
-            for target in [installed,*old_metadata]:
+            for target in [*installed,*old_metadata]:
                 saved=old/target.name;target.rename(saved);moved.append((target,saved))
-            (staging/'new-package').rename(installed);installed_new.append(installed)
+            for source in sources:
+                target = purelib / source.name
+                (staging / source.name).rename(target)
+                installed_new.append(target)
             (staging/'new-metadata').rename(new_metadata);installed_new.append(new_metadata)
-            run_checked([str(python),'-I','-m','notetofilm_local','--help'],'Starting updated CLI')
+            run_checked([str(python),'-I','-m','notetofilm_cli','--help'],'Starting updated CLI')
+            if migrating:
+                run_checked([str(python), '-I', '-m', LEGACY_MODULE, '--help'], 'Checking previous CLI launcher')
             for module,enabled in (('edge_tts',record.get('with_audio')),('PIL',record.get('with_render')),
                                    ('playwright',record.get('with_web'))):
                 if enabled: run_checked([str(python),'-I','-c',f'import {module}'],f'Checking preserved {module}')
-            updated={**record,'version':version,'last_update':'code_only'}
+            updated={**record,'plugin':PLUGIN_NAME,'version':version,'last_update':'code_only'}
             json_write(marker,updated)
             backup.parent.mkdir(exist_ok=True)
             old.rename(backup)
@@ -244,7 +269,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
             code_only: bool = False, bin_dir: Path | None = None) -> dict:
     command, shortcut = command_paths(runtime_dir, bin_dir, skills_dir)
     python = runtime_dir / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    entry = {"python_module_argv": [str(python), "-I", "-m", "notetofilm_local"]}
+    entry = {"python_module_argv": [str(python), "-I", "-m", "notetofilm_cli"]}
     if shortcut is not None:
         entry["bin_command"] = str(shortcut)
     if code_only:
@@ -271,11 +296,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
     version = manifest["version"]
     extras = tomllib.loads((SOURCE_ROOT / 'pyproject.toml').read_text())['project'].get('optional-dependencies', {})
     dependencies = selected_dependencies(extras, with_audio=with_audio, with_render=with_render, with_web=with_web)
-    package_source = SOURCE_ROOT / "runtime/notetofilm_local"
-    for required in ("__init__.py", "__main__.py", "cli.py"):
-        if not (package_source / required).is_file():
-            raise InstallError(f"Runtime source is incomplete: {required}")
-    reject_source_symlinks(package_source)
+    sources = runtime_sources()
     targets = [(runtime_dir, RUNTIME_MARKER)]
     for name in skill_names:
         source = SOURCE_ROOT / ".agents/skills" / name
@@ -306,16 +327,16 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         if not purelib.is_relative_to(runtime_dir):
             raise InstallError("The selected Python environment did not resolve inside the runtime directory")
         purelib.mkdir(parents=True, exist_ok=True)
-        installed_package = purelib / "notetofilm_local"
-        shutil.copytree(package_source, installed_package, ignore=ignore_generated)
-        info_dir = purelib / f"notetofilm_local-{version}.dist-info"
+        for source in sources:
+            shutil.copytree(source, purelib / source.name, ignore=ignore_generated)
+        info_dir = purelib / f"notetofilm_cli-{version}.dist-info"
         write_metadata(info_dir,version,extras)
 
         command.parent.mkdir()
         if os.name == "nt":
-            command.write_text(f'@"{python}" -I -m notetofilm_local %*\r\n', encoding="utf-8")
+            command.write_text(f'@"{python}" -I -m notetofilm_cli %*\r\n', encoding="utf-8")
         else:
-            command.write_text(f'#!/bin/sh\nexec {shlex.quote(str(python))} -I -m notetofilm_local "$@"\n', encoding="utf-8")
+            command.write_text(f'#!/bin/sh\nexec {shlex.quote(str(python))} -I -m notetofilm_cli "$@"\n', encoding="utf-8")
             command.chmod(0o755)
         if dependencies:
             run_checked([str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", *dependencies], "Installing selected runtime dependencies")
@@ -335,7 +356,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
                    "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
                    "runtime_only": runtime_only})
         # This checks the installed code, not the source checkout.
-        run_checked([str(python), "-I", "-m", "notetofilm_local", "--help"], "Starting the installed runtime")
+        run_checked([str(python), "-I", "-m", "notetofilm_cli", "--help"], "Starting the installed runtime")
         expose_command(command, shortcut)
     except Exception:
         for target in reversed(created):

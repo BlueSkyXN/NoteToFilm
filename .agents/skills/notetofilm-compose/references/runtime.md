@@ -8,9 +8,9 @@
 
 | 当前任务 | 用哪个入口 |
 |---|---|
-| 在指定源码仓库或工作树开发、验证 | 优先用该工作树的 `.venv/bin/ntf`，或让对应解释器运行 `scripts/ntf.py`。核对 `package` 指向该树的 `runtime/notetofilm_local/`。离开仓库时使用绝对路径 |
+| 在指定源码仓库或工作树开发、验证 | 优先用该工作树的 `.venv/bin/ntf`，或让对应解释器运行 `scripts/ntf.py`。核对 `package` 指向该树的 `runtime/notetofilm_cli/`。离开仓库时使用绝对路径 |
 | 使用安装器交付的 Skill | 本文件开头有定位信息时，优先用配套的 `ntf_command`。宿主只允许 Python 时，按 `python_module_argv` 的顺序追加子命令与参数。其他同套件技能按 `skill_locations` 查找 |
-| 日常制作，未指定安装位置 | 直接使用 `ntf`。若命令不在 `PATH` 中，使用已知安装位置的命令，或用装有该包的解释器执行 `python -m notetofilm_local` |
+| 日常制作，未指定安装位置 | 直接使用 `ntf`。若命令不在 `PATH` 中，使用已知安装位置的命令，或用装有该包的解释器执行 `python -m notetofilm_cli` |
 
 当前工作目录决定相对项目路径和配置读取位置。要调用另一个目录下的 CLI，传入入口绝对路径，保留制作目录。仓库里的 `dist/ntf` 是单独构建的版本，不能用它判断未构建的源码修改。
 

@@ -122,6 +122,6 @@ def export_preview(project, *, output=None, video=None, render_id=None, timeline
     if getattr(sys,'frozen',False):
         command=[sys.executable]
     else:
-        command=[sys.executable,str(source_cli)] if source_cli.is_file() else [sys.executable,'-m','notetofilm_local']
+        command=[sys.executable,str(source_cli)] if source_cli.is_file() else [sys.executable,'-m','notetofilm_cli']
     return {'page':str(directory/'review.html'),'directory':str(directory),**bundle,
             'serve_argv':command+['serve','--port','0','--directory',str(directory)]}

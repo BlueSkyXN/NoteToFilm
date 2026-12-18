@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "notetofilm-local"
+name = "notetofilm-cli"
 version = "0.10.0"
-description = "Local video production runtime for the NoteToFilm skill suite"
+description = "NoteToFilm CLI for video production, editing and review"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
@@ -21,7 +21,7 @@ web = ["playwright>=1.40,<2"]
 build = ["pyinstaller>=6,<7"]
 
 [project.scripts]
-ntf = "notetofilm_local.cli:main"
+ntf = "notetofilm_cli.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "runtime"}
@@ -29,10 +29,10 @@ include-package-data = true
 
 [tool.setuptools.packages.find]
 where = ["runtime"]
-include = ["notetofilm_local*"]
+include = ["notetofilm_cli*", "notetofilm_local"]
 
 [tool.setuptools.package-data]
-notetofilm_local = ["data/*.json", "data/*.md", "data/*.js", "vendor/*.py", "schemas/*.json"]
+notetofilm_cli = ["data/*.json", "data/*.md", "data/*.js", "vendor/*.py", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/cli"]

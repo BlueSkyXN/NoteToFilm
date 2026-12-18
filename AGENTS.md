@@ -6,8 +6,8 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 
 ## 产品形态与命名
 
-- NoteToFilm 当前形态：NoteToFilm CLI（命令 `ntf`，源码 `runtime/notetofilm_local/`）＋七个 Skill；Web 工作台（`app/`）暂不维护；以后可能增加 Server 等形态。
-- `ntf` 专指命令行形态。面向人和 Agent 的文字称“NoteToFilm CLI”或“`ntf`”；Python 包名 `notetofilm-local`、模块名 `notetofilm_local` 和插件名保持不变，安装器靠它们识别和升级已有安装。新增形态另起名称，不复用 `ntf`。
+- NoteToFilm 当前形态：NoteToFilm CLI（命令 `ntf`，源码 `runtime/notetofilm_cli/`）＋七个 Skill；Web 工作台（`app/`）暂不维护；以后可能增加 Server 等形态。
+- `ntf` 专指命令行形态。面向人和 Agent 称“NoteToFilm CLI”或“`ntf`”。Python 发行包和插件 ID 用 `notetofilm-cli`，模块用 `notetofilm_cli`。旧标识只用于兼容 Python 调用、识别旧安装和说明迁移。新增形态另起名称，不复用 `ntf`。
 
 ## 当前开发范围
 
@@ -26,7 +26,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | 路径 | 职责 | 本地 AGENTS.md | 何时读 |
 |---|---|---:|---|
 | `.agents/skills/` | 七个 Skill 的唯一源码；`references/` 按需读取，`assets/` 是复制到备稿或项目的模板，`scripts/` 是在 Agent 当前 Python 里运行的只读诊断脚本 | 否 | 改制作方法、设计指引、模板前读对应 `SKILL.md` 和 `docs/skill-layout.md` |
-| `runtime/notetofilm_local/` | `ntf` 实现：项目状态、模型适配器、合成、动效、联系表、网页渲染 | 否 | 新增或修改命令、项目格式、媒体处理前 |
+| `runtime/notetofilm_cli/` | `ntf` 实现：项目状态、模型适配器、合成、动效、联系表、网页渲染 | 否 | 新增或修改命令、项目格式、媒体处理前 |
 | `shared/` | `runtime.md`、`project-format.md`、`commands.md` 三份公共说明的维护源 | 否 | 改命令说明或项目格式说明时 |
 | `scripts/` | 源码入口、安装、打包、同步、严格检查、可选的本机二进制构建 | 否 | 改分发或验证流程前 |
 | `tests/cli/` | CLI、媒体、Skill 布局与分发回归 | 否 | 改 runtime 或 Skill 结构后补测试 |
@@ -45,7 +45,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | `python3 -m pip install -e '.[audio,render,test]'` | 开发环境 | 需要网络安装依赖 |
 | `python3 scripts/check_cli.py` | 严格回归：测试数大于零、无失败、无跳过，含 shared 同步检查与分发安装 | 需要 FFmpeg、ffprobe（含 libx264、libmp3lame、aac、png 编码器）；模型与 TTS 使用替身，不联网 |
 | `python3 scripts/sync_skill_references.py --write` / `--check` | 把 `shared/` 同步到七个 Skill 的 `references/` / 只检查 | 无 |
-| `python3 scripts/package.py --output "dist/cli-v<版本>/notetofilm-local-<版本>.zip"` | 生成源码分发包 | 发布附件按 CLI 标签存放，也支持输出到仓库外 |
+| `python3 scripts/package.py --output "dist/cli-v<版本>/notetofilm-cli-<版本>.zip"` | 生成源码分发包 | 发布附件按 CLI 标签存放，也支持输出到仓库外 |
 | `python3 scripts/build_binary.py` | 可选：本机构建 `dist/ntf`，不随发版、不含网页动画渲染 | 需要 `.[audio,render,build]`；产物与本机平台对应 |
 | `python3 examples/create_media_fixture.py --output /new/dir --render` | 离线样片 | 需要 FFmpeg |
 | `ntf web-render PROJECT --page DIR --scene ID` | 网页动画逐帧渲染 | 需要 `.[web]`（Playwright）及 Chromium 或 Google Chrome；`--subframes`、`--range` 另需 `.[render]` |

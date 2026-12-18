@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.inspection import inspect_media
-from notetofilm_local.sheet import contact_sheet
-from notetofilm_local.text_overlay import _lines
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.inspection import inspect_media
+from notetofilm_cli.sheet import contact_sheet
+from notetofilm_cli.text_overlay import _lines
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -74,7 +74,7 @@ class ContactSheetTests(unittest.TestCase):
         with self.assertRaises(NTFError) as error:
             contact_sheet(self.movie, output=self.root / 'x', cuts=True)
         self.assertEqual(error.exception.code, 'sheet_parameters')
-        with mock.patch('notetofilm_local.sheet.MAX_FRAMES', 10), self.assertRaises(NTFError) as error:
+        with mock.patch('notetofilm_cli.sheet.MAX_FRAMES', 10), self.assertRaises(NTFError) as error:
             contact_sheet(self.movie, output=self.root / 'y', fps=4)
         self.assertEqual(error.exception.code, 'sheet_too_many_frames')
         self.assertFalse((self.root / 'y').exists())

@@ -9,10 +9,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.project import init_project
-from notetofilm_local import web_render
-from notetofilm_local.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, _parse_ranges, analyze_text, subtitle_band
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.project import init_project
+from notetofilm_cli import web_render
+from notetofilm_cli.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, _parse_ranges, analyze_text, subtitle_band
 
 ROOT = Path(__file__).resolve().parents[2]
 STARTER = ROOT / '.agents/skills/notetofilm-compose/assets/code-animation'

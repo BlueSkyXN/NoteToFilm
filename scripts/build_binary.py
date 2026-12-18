@@ -37,15 +37,15 @@ def build(dist):
         raise SystemExit("当前 Python 没有 PyInstaller；在含运行依赖的环境执行 pip install -e '.[audio,render,build]'。")
     included = {extra: importlib.util.find_spec(module) is not None for module, extra in OPTIONAL.items()}
     work = ROOT / 'build/pyinstaller'
-    source_package = ROOT / 'runtime/notetofilm_local'
+    source_package = ROOT / 'runtime/notetofilm_cli'
     command = [sys.executable, '-m', 'PyInstaller', '--onedir', '--noconfirm', '--clean', '--log-level', 'WARN',
                '--name', NAME, '--distpath', str(work / 'dist'), '--workpath', str(work), '--specpath', str(work),
                '--paths', str(ROOT / 'runtime'),
-               '--collect-submodules', 'notetofilm_local',
-               '--add-data', os.pathsep.join([str(source_package / 'data'), 'notetofilm_local/data']),
+               '--collect-submodules', 'notetofilm_cli',
+               '--add-data', os.pathsep.join([str(source_package / 'data'), 'notetofilm_cli/data']),
                '--exclude-module', 'playwright', '--exclude-module', 'tkinter']
     for filename in FINGERPRINT_SOURCES:
-        command += ['--add-data', os.pathsep.join([str(source_package / filename), 'notetofilm_local'])]
+        command += ['--add-data', os.pathsep.join([str(source_package / filename), 'notetofilm_cli'])]
     if included['audio']:
         command += ['--collect-submodules', 'edge_tts']
     command.append(str(ROOT / 'scripts/ntf.py'))

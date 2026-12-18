@@ -1,10 +1,10 @@
-# NoteToFilm · CLI 与 Skill 制片工具
+# NoteToFilm CLI 与七个制片 Skill
 
 用一个 Agent 和七个 Skill 整理材料、设计分镜、制作图片／视频／配音，再通过 `ntf` 完成剪辑、字幕、声音后期与 MP4 交付。项目、素材和历史成片保存在本机；图像、视频和 Edge TTS 按配置访问外部服务。
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-CLI 源码位于 `runtime/notetofilm_local/`（Python 包名沿用 `notetofilm-local`），七个 Skill 的唯一源码位于 `.agents/skills/`。CLI 版本为 **0.10.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.10.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -38,7 +38,7 @@ ntf --version
 若目录不在 `PATH` 中，可直接运行安装结果里的 `ntf_command`。`--bin-dir` 可省略。Windows 的命令入口为 `ntf.cmd`。同一环境中也可通过 Python 调用，例如上面的独立安装可运行以下命令。
 
 ```bash
-"$HOME/.local/share/notetofilm/venv/bin/python" -I -m notetofilm_local --version
+"$HOME/.local/share/notetofilm/venv/bin/python" -I -m notetofilm_cli --version
 ```
 
 基础安装无需下载第三方 Python 依赖。按需加 `--with-audio` 配音、`--with-render` 制作联系表和渲染图文，或 `--with-web` 渲染网页动画。功能和依赖见[安装到其他客户端](#安装到其他客户端)。
@@ -52,7 +52,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[audio,render]'
 ntf install-info --require-audio --require-render
-python -m notetofilm_local --version
+python -m notetofilm_cli --version
 ```
 
 可编辑安装会跟随该目录的源码变化。切换工作树后请切换环境，或直接用该工作树的 `.venv/bin/ntf`。不安装包时仍可用 `python3 scripts/ntf.py --help`，离开仓库则传入脚本的绝对路径。详见[开发环境与工作树](docs/development.md#准备环境)。
@@ -120,6 +120,19 @@ python3 scripts/install.py \
 
 相同路径更新整套工具与技能时增加 `--upgrade`，只替换属于本安装器的目录。已有 runtime-only 安装可使用 `--runtime-only --upgrade --code-only` 只更新代码，复用解释器和依赖；启动检查失败时恢复旧包。
 
+### 从旧包名升级
+
+命令仍是 `ntf`，原制作项目无需迁移。新脚本使用 `python -m notetofilm_cli`。兼容入口继续支持 `python -m notetofilm_local` 和原来的模块导入。
+
+- **用安装器安装的 CLI 或 Skill**　使用新版源码包和原来的目标目录，加 `--upgrade`。安装器识别旧标记，升级后写入新标识。只装 CLI 的环境仍可加 `--code-only` 保留依赖。
+- **用 pip 或可编辑模式安装的旧包**　两个发行包都提供 `ntf`。在目标虚拟环境里先卸载旧发行包，再安装新 wheel 或从新版源码重新做可编辑安装。沿用原来需要的可选依赖。例如在新版源码根目录执行以下命令。
+
+```bash
+python -m pip uninstall notetofilm-local
+python -m pip install -e '.[audio,render]'
+ntf install-info
+```
+
 ## 配置图像与视频通道
 
 ```bash
@@ -166,7 +179,7 @@ ntf routes --config /path/to/routes.json
 python3 -m pip install -e '.[audio,render,test]'
 python3 scripts/check_cli.py
 version=X.Y.Z  # 替换为待发布的 CLI 版本号
-python3 scripts/package.py --output "dist/cli-v${version}/notetofilm-local-${version}.zip"
+python3 scripts/package.py --output "dist/cli-v${version}/notetofilm-cli-${version}.zip"
 ```
 
 命令请用装好上述依赖的解释器执行；环境准备、回归不覆盖的部分与发版步骤见[开发与发版](docs/development.md)。严格入口要求测试数大于零、无失败且无跳过，包含真实本地媒体处理、协议与恢复测试，以及从源码包安装七个 Skill 和真实 CLI、移走源码后再合成与检查的验证。模型与 TTS 使用测试替身。

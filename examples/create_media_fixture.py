@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 
-from notetofilm_local.compose import compose
-from notetofilm_local.media import run_media_command
+from notetofilm_cli.compose import compose
+from notetofilm_cli.media import run_media_command
 
 
 def write_image(path, width=640, height=360):
@@ -60,7 +60,7 @@ def create_fixture(root, render=False, *, subtitles_mode='sidecar', font_file=No
     write_image(assets / "fixture-image.png")
     write_tone(assets / "fixture-tone-a.wav", 1.2, 440)
     write_tone(assets / "fixture-tone-b.wav", 1.0, 660)
-    from notetofilm_local.text_overlay import render_support
+    from notetofilm_cli.text_overlay import render_support
     video_command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "1",
         "-filter_threads", "1", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=15:duration=1",

@@ -922,7 +922,7 @@ def score_project(project, file, *, select=None, duration=None, stems=False, for
 
 if __name__ == '__main__':  # pragma: no cover - handy for listening to a score outside a project
     if len(sys.argv) < 3:
-        print('usage: python -m notetofilm_local.synth SCORE.py OUT.wav', file=sys.stderr)
+        print('usage: python -m notetofilm_cli.synth SCORE.py OUT.wav', file=sys.stderr)
         sys.exit(2)
     print(render(sys.argv[1], sys.argv[2]))
     os._exit(0)

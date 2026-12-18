@@ -11,12 +11,12 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from notetofilm_local.adapters import get_adapter
-from notetofilm_local.errors import NTFError
-from notetofilm_local.http_diagnostics import business_error, diagnose_error, redact_text
-from notetofilm_local.project import init_project
-from notetofilm_local.runner import run
-from notetofilm_local.workflow import save_plan
+from notetofilm_cli.adapters import get_adapter
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.http_diagnostics import business_error, diagnose_error, redact_text
+from notetofilm_cli.project import init_project
+from notetofilm_cli.runner import run
+from notetofilm_cli.workflow import save_plan
 from test_company_protocols import MockHTTP, route
 
 
@@ -217,7 +217,7 @@ class AdapterDiagnosticTests(unittest.TestCase):
             configured = route("openai-images", "image")
             config = {"routes": {"fixture": configured}, "connections": {}, "defaults": {"image_route": "fixture"}}
             adapter = self.adapter("openai-images", {"error": {"code": "invalid_request", "message": "Bad size"}})
-            with patch("notetofilm_local.adapters.get_adapter", return_value=adapter):
+            with patch("notetofilm_cli.adapters.get_adapter", return_value=adapter):
                 result = run(project, config)
                 diagnostic = result["actions"][0]["error"]["details"]["diagnostic"]
                 self.assertEqual(diagnostic["category"], "invalid_request")

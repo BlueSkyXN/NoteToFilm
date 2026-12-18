@@ -16,7 +16,7 @@ from .errors import NTFError
 
 
 def model_catalog() -> dict:
-    return json.loads(files("notetofilm_local").joinpath("data/models.json").read_text(encoding="utf-8"))
+    return json.loads(files("notetofilm_cli").joinpath("data/models.json").read_text(encoding="utf-8"))
 
 
 def default_config() -> dict:
@@ -84,7 +84,7 @@ def _source_root() -> Path | None:
         marker = (root / "pyproject.toml").read_text(encoding="utf-8")
     except OSError:
         return None
-    return root if 'name = "notetofilm-local"' in marker else None
+    return root if any(f'name = "{name}"' in marker for name in ('notetofilm-cli', 'notetofilm-local')) else None
 
 
 def _parse_env(text: str) -> dict:

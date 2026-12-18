@@ -8,7 +8,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 |---|---|---|---|
 | Agent | 用户使用的客户端（Codex、Claude Code 等） | 读材料、定叙事和画面、写分镜、挑素材、看联系表判断好坏 | 直接改写 `state.json` |
 | Skill | `.agents/skills/` 七个目录 | 告诉 Agent 每个阶段怎么判断、常见做法和取舍、什么时候用哪条命令；附带少量只读媒体的诊断脚本，在 Agent 当前的 Python 里运行 | 写项目文件、调用模型通道 |
-| `ntf` | `runtime/notetofilm_local/` | 维护项目状态、调用模型通道、处理媒体、合成和导出审阅材料 | 判断内容是否合格 |
+| `ntf` | `runtime/notetofilm_cli/` | 维护项目状态、调用模型通道、处理媒体、合成和导出审阅材料 | 判断内容是否合格 |
 
 `ntf` 给出能力和查看提示，例如 `inspect --scan` 标出冻结和静音、`web-render --text-check` 标出文字出界，是否合格由 Agent 依据设计判断。Skill 不设 hook 或强制门禁。
 
@@ -123,7 +123,9 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 ## 分发形态
 
-- **命令与 Python 模块**　安装包把 `ntf` 注册到 `notetofilm_local.cli:main`。同一解释器的 `python -m notetofilm_local` 调用同一个入口。两者使用相同的子命令、JSON 输出和退出码。只从源码运行时可用 `python3 scripts/ntf.py`。
+NoteToFilm CLI 的命令为 `ntf`，Python 发行包、插件 ID 和源码压缩包顶层目录统一使用 `notetofilm-cli`。`runtime/notetofilm_cli/` 是唯一实现。旧模块只转发 Python 调用，安装器升级时识别两代安装标记。见[从旧包名升级](../README.md#从旧包名升级)。
+
+- **命令与 Python 模块**　安装包把 `ntf` 注册到 `notetofilm_cli.cli:main`。同一解释器的 `python -m notetofilm_cli` 调用同一个入口。两者使用相同的子命令、JSON 输出和退出码。只从源码运行时可用 `python3 scripts/ntf.py`。
 - **独立安装**　`scripts/install.py` 创建隔离环境。`--bin-dir` 可把快捷入口放在用户指定的目录。Skill 保留配套命令的绝对路径，不受同名命令或工作树切换影响。
 - **发行包**　wheel 只提供 Python 运行包和命令入口。源码包另含七个 Skill 和安装器。两种方式都复用系统提供的 Python，音频、图片和网页渲染依赖按需安装。
 - **可执行程序（可选）**　`scripts/build_binary.py` 把解释器和本机依赖打包到 `dist/ntf-runtime/`，通过 `dist/ntf` 启动。`size_bytes` 统计目录内普通文件的逻辑大小，跳过指向库的符号链接。它仍需要 FFmpeg，不含网页渲染，源码更新后需重新构建。

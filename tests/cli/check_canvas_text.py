@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runtime'))
-from notetofilm_local.project import init_project
-from notetofilm_local.web_render import web_render
+from notetofilm_cli.project import init_project
+from notetofilm_cli.web_render import web_render
 
 
 PAGE = """<!doctype html><style>body { margin: 0 }</style>

@@ -9,10 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from notetofilm_local.compose import compose
-from notetofilm_local.errors import NTFError
-from notetofilm_local.media import read_subtitles
-from notetofilm_local.text_overlay import prepare_text_renderer, render_support
+from notetofilm_cli.compose import compose
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.media import read_subtitles
+from notetofilm_cli.text_overlay import prepare_text_renderer, render_support
 
 PLUGIN = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('text_fixture', PLUGIN / 'examples/create_media_fixture.py')
@@ -50,7 +50,7 @@ class TextOverlayTests(unittest.TestCase):
         manifest = copy.deepcopy(self.manifest)
         manifest['output']['subtitle_renderer'] = 'libass'
         manifest['scenes'][0].pop('text_overlays')
-        with patch('notetofilm_local.text_overlay.render_support', return_value={'ffmpeg_subtitles':False}), patch('notetofilm_local.compose._render_scene') as render:
+        with patch('notetofilm_cli.text_overlay.render_support', return_value={'ffmpeg_subtitles':False}), patch('notetofilm_cli.compose._render_scene') as render:
             with self.assertRaises(NTFError) as failure:
                 compose(self.root, manifest, self.root/'missing-filter')
         self.assertEqual(failure.exception.code, 'subtitle_filter_missing')
@@ -66,8 +66,8 @@ class TextOverlayTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('PIL') and FONT, 'Pillow and font required')
     def test_font_index_selects_collection_face_and_is_validated(self):
-        from notetofilm_local.text_overlay import _font
-        from notetofilm_local.compose import compose
+        from notetofilm_cli.text_overlay import _font
+        from notetofilm_cli.compose import compose
         settings = {'subtitle_font_file': FONT, 'subtitle_font_size': 13, 'height': 720}
         with patch('PIL.ImageFont.truetype', return_value='face') as truetype:
             _font(self.root, dict(settings, subtitle_font_index=2))
@@ -83,7 +83,7 @@ class TextOverlayTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('PIL') and FONT, 'Pillow and font required')
     def test_missing_font_preflight(self):
         settings = dict(self.manifest['output'], subtitle_font_file=None, subtitle_renderer='auto')
-        with patch('notetofilm_local.text_overlay.render_support', return_value={'ffmpeg_subtitles':False,'ffmpeg_overlay':True}):
+        with patch('notetofilm_cli.text_overlay.render_support', return_value={'ffmpeg_subtitles':False,'ffmpeg_overlay':True}):
             with self.assertRaises(NTFError) as failure:
                 prepare_text_renderer(self.root, settings, [{'text':'fixture'}], [])
         self.assertEqual(failure.exception.code, 'text_font_required')
@@ -93,7 +93,7 @@ class TextOverlayTests(unittest.TestCase):
         from PIL import Image, ImageChops, ImageStat
         manifest = copy.deepcopy(self.manifest)
         manifest['output']['subtitle_renderer'] = 'auto'
-        with patch('notetofilm_local.text_overlay.render_support', return_value={'ffmpeg_subtitles':False,'ffmpeg_overlay':True}):
+        with patch('notetofilm_cli.text_overlay.render_support', return_value={'ffmpeg_subtitles':False,'ffmpeg_overlay':True}):
             result = compose(self.root, manifest, self.root/'pillow-real')
         timeline = json.loads(Path(result['timeline_path']).read_text())
         self.assertEqual(timeline['output']['selected_text_renderer'], 'pillow')

@@ -15,14 +15,14 @@ import unittest
 import wave
 from unittest.mock import Mock, patch
 
-from notetofilm_local.cli import main
-from notetofilm_local.compose import compose
-from notetofilm_local.errors import NTFError
-from notetofilm_local.inspection import inspect_media
-from notetofilm_local.io import atomic_json
-from notetofilm_local.project import init_project
-from notetofilm_local.runner import run
-from notetofilm_local.workflow import action_request, make_plan, save_plan, status
+from notetofilm_cli.cli import main
+from notetofilm_cli.compose import compose
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.inspection import inspect_media
+from notetofilm_cli.io import atomic_json
+from notetofilm_cli.project import init_project
+from notetofilm_cli.runner import run
+from notetofilm_cli.workflow import action_request, make_plan, save_plan, status
 
 
 class PlanFreshnessTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class PlanFreshnessTests(unittest.TestCase):
     def test_old_remote_job_can_still_be_polled(self):
         adapter=types.SimpleNamespace(submit=Mock(return_value={'status':'submitted','job':{'remote_id':'fixture-job'}}),
             poll=Mock(side_effect=lambda job:{'status':'submitted','job':job}))
-        with patch('notetofilm_local.config.resolve_route',return_value={'model':'fixture','adapter':'fixture','connection':{}}), patch('notetofilm_local.capabilities.check_request'), patch('notetofilm_local.adapters.get_adapter',return_value=adapter):
+        with patch('notetofilm_cli.config.resolve_route',return_value={'model':'fixture','adapter':'fixture','connection':{}}), patch('notetofilm_cli.capabilities.check_request'), patch('notetofilm_cli.adapters.get_adapter',return_value=adapter):
             run(self.project,kind='video',submit_only=True)
             self.settings('--video-route','changed-fixture-route')
             save_plan(self.project,make_plan(self.project))
@@ -167,7 +167,7 @@ class BackgroundLayerTests(unittest.TestCase):
         levels=[20*math.log10(max(1,(sum(v*v for v in values)/len(values))**.5)) for values in struct.iter_unpack('<'+'h'*48,raw)]
         self.assertLess(max(abs(b-a) for a,b in zip(levels,levels[1:])),1.5)
     def test_envelope_frames_are_cut_only_for_ducked_layers(self):
-        from notetofilm_local import audio_post
+        from notetofilm_cli import audio_post
         duck={'db':-20,'ramp_seconds':.2,'merge_gap_seconds':1.5,'windows':[[1.5,2.5]]}
         layer={'path':'music.wav','start_seconds':0.,'trim_start':0.,'duration_seconds':4.,'loop':False,'volume':.5,
                'fade_in_seconds':0.,'fade_out_seconds':0.,'duck':duck,'metadata':{}}
@@ -191,7 +191,7 @@ class BackgroundLayerTests(unittest.TestCase):
                 self.assertIn(message,str(error.exception))
     def test_asset_metadata_on_a_resolved_layer_is_not_a_misspelling(self):
         # After selection is resolved a layer carries the asset's own metadata, whose names are not mix fields.
-        from notetofilm_local.audio_post import plan_background
+        from notetofilm_cli.audio_post import plan_background
         project=init_project(self.root/'project-resolved','Fixture')
         music=project.import_asset(self.root/'music.wav','audio','film.music')
         resolved=project.resolve([{'selection':'film.music','volume':.2,'duck':{'db':-10}}])
