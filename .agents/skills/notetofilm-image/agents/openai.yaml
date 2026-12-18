@@ -1,4 +1,4 @@
 interface:
   display_name: "视频图像制作"
-  short_description: "按画面要求调用普通或多参考图生图通道，登记实际得到的图片素材"
-  default_prompt: "使用 $notetofilm-image，为这段分镜生成需要的图片并保留参考图关系。"
+  short_description: "比较已有图片、核对关键帧细节，或按画面要求生成和替换素材"
+  default_prompt: "使用 $notetofilm-image，比较这些候选图，说明哪张更适合这段分镜。"

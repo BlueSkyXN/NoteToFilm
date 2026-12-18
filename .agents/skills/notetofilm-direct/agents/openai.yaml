@@ -1,4 +1,4 @@
 interface:
   display_name: "视频方案与分镜"
-  short_description: "选片型与制作路线，写旁白，定美术、动作、转场与声音，形成可制作的分镜方案"
-  default_prompt: "使用 $notetofilm-direct，根据材料选择片型与制作路线，写旁白并设计逐镜音画安排。"
+  short_description: "讨论视频创意，按已有材料设计或调整叙事、画面、声音与分镜"
+  default_prompt: "使用 $notetofilm-direct，根据这份材料设计视频方案，保留我指定的内容和风格。"

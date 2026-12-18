@@ -1,6 +1,8 @@
 # NoteToFilm CLI 命令
 
-先读本 Skill 的 `runtime.md`，使用其中给出的实际命令路径。下面的 `ntf` 代表 NoteToFilm CLI 的这条命令。命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
+按当前操作查表，首次使用或环境变化时按 `runtime.md` 确认 `ntf` 入口。同一环境和版本可复用已核实的信息。示例中的路径、时间、裁区和预算按实际任务替换。省略参数时按命令默认值或项目设置执行，具体范围看对应说明或 `ntf <命令> --help`。
+
+命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
 
 公司调用失败时读取 `details.diagnostic`：`category` 是错误类别，`submission_outcome` 表示提交结果是否确定，`request_id` 用于关联网关记录，`next_action` 给出处理方向。`reported_layer` 仅记录响应声明的层级；404 不能直接推定模型不支持。生成结果为 unknown 时先核查任务或用量，已有任务 ID 时继续原任务。
 
@@ -121,7 +123,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `score` 运行项目内的配乐脚本（定义 `DUR` 与 `score(S)`），只用标准库合成乐器、音效和环境声，按总线做滤波、侧链让位和共享混响，母带到 −16 LUFS、峰值限制在 −1.5 dBFS，输出 48 kHz 立体声 WAV 并登记采用到 `film.score`（`--select` 可改）。`--duration` 覆盖脚本里的 `DUR`；`--stems` 另存每条总线未经母带的分轨到 `work/`。脚本目录内的 .py、.json、.js、.txt、.csv 与时长不变时复用已有素材，`--force` 另生成新版本。写法在 compose Skill 的声音后期说明。
 
-`compare` 输出 `compare.jpg` 和 `compare.json`。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
+`compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。只比较已有文件时直接运行，无需初始化项目。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
 
 `status --usage` 按路由、模型和媒体类型汇总。`attempts` 和 `by_status` 统计本地尝试。`submissions` 分列已受理（`accepted`）、已拒绝（`rejected`）、未发送（`not_sent`）和结果未知（`unknown`）。`outputs` 统计已经登记的同类素材，包括后续选片失败时已取得的素材。
 

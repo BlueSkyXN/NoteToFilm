@@ -14,7 +14,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 七个 Skill 的职责见[技能布局](skill-layout.md)。
 
-## 一条片子怎么做出来
+## 用正式分镜制作成片
 
 ```text
 材料 ──prepare──▶ sources/、materials.md
@@ -43,7 +43,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 `ntf normalize` 只保留第一条视频和第一条音轨，其他音轨和内封字幕不会进入输出。双音轨或内封字幕的成片，在合成清单中设置 `output.audio_loudness_lufs`，由合成阶段处理响度。
 
-不走整套流程也可以：`ntf generate`（单次生图或生视频）、`ntf audio`（单段配音）、`ntf motion`（参数化动效）、`ntf web-render`（网页动画）、`ntf score`（代码合成的配乐与音效）各自登记素材，再用显式合成清单交给 `ntf compose`。改稿时更新分镜后重新 `ntf plan`，输入没变的动作复用已有结果。
+不走整套流程也可以：`ntf generate`（单次生图或生视频）、`ntf audio`（单段配音）、`ntf motion`（参数化动效）、`ntf web-render`（网页动画）、`ntf score`（代码合成的配乐与音效）各自登记素材，再用显式合成清单交给 `ntf compose`。使用正式分镜驱动计划时，改稿后重新 `ntf plan`。自写工程用实际脚本和清单接续，交付时保留与最终文件对应的来源和时间。
 
 ## 项目里有什么
 
