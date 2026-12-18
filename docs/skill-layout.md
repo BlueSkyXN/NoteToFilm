@@ -74,7 +74,8 @@ NoteToFilm/
     ├── motion.py / motion_render.py # 图层动效、关键帧与素材登记
     ├── compose.py / timing.py    # 变速、转场与音画窗口
     ├── loudness.py               # normalize 双遍响度
-    ├── sheet.py                  # sheet 按时间抽帧的联系表
+    ├── sheet.py / review_sheet.py # sheet 常规联系表、事件和局部放大图
+    ├── changes.py / review_frames.py # 画面变化检测、显示时间和选帧解码
     ├── compare.py                # compare 多画面并排、叠合与局部放大
     ├── web_render.py             # web-render 网页动画逐帧渲染（data/text_hook.js 供文字检查）
     └── review_server.py          # serve 可拖动审阅服务

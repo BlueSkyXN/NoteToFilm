@@ -110,6 +110,16 @@
 | `score_failed` | 脚本运行时报错 | 报错里带异常类型和信息，修正后重跑 |
 | `media_command_failed`（来自 `score`） | FFmpeg 混音或母带失败 | 看 `details.stderr`；FFmpeg 需 4.4 以上（`amix` 的 `normalize` 选项） |
 
+## 审片
+
+| code | 原因 | 处理 |
+|---|---|---|
+| `sheet_parameters`、`review_parameters` | 时段、帧率或选帧方式冲突 | 用片内秒数，结束晚于开始。剪点用 `--cuts` 单独看。只按事件取帧时省去 `--fps` |
+| `sheet_events` | 事件备稿有误或窗口内没有事件 | 核对 `events[].time` 与当前成片的起止秒数，`crop` 用 0–1 比例，见[示例](tutorial.md#4-看出片子哪里不对) |
+| `sheet_budget` | 指定事件和窗口边界放不下 | 按 `details.required` 调大 `--budget`，超过 600 则分段 |
+| `sheet_too_many_frames`、`review_too_many_samples` | 固定抽帧超过 600 帧或自动扫描超过 18,000 个采样时点 | 降低 `--fps` 或按 `--start`、`--end` 分段。降低输出预算不减少扫描次数 |
+| `review_decode` | 源视频解码不完整、画幅改变或 FFmpeg 缺少输出编码器 | 用 `inspect --decode` 核查，查看 `details.stderr`。画幅改变时分段检查，精简版 FFmpeg 确认支持 ppm |
+
 ## 不算错误、但值得注意
 
 - `inspect --scan` 报告的冻结、低运动、黑场和静音只是提示。静态画面和有意停留同样会出现，结合设计判断。

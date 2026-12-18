@@ -167,7 +167,7 @@ def parser():
     timing.add_argument("--preserve-planned", action="store_true")
     timing.add_argument("--apply", action="store_true", help="Write measured durations and windows to the storyboard; re-plan afterwards")
     timing.add_argument("--js", help="项目内的 .js 文件：导出镜头窗口与逐词时间，供代码动画页面使用（需要先 --apply）")
-    inspect = commands.add_parser("inspect", help="Probe actual media, optionally fully decode and export small JPEG frames")
+    inspect = commands.add_parser("inspect", help="检查媒体规格、解码和声音，定位停顿与画面变化")
     inspect.add_argument("file")
     inspect.add_argument("--decode", action="store_true")
     inspect.add_argument("--output")
@@ -187,11 +187,15 @@ def parser():
     inspect.add_argument('--expect-loudness-lufs', type=float)
     inspect.add_argument('--loudness-tolerance', type=float, default=1)
     inspect.add_argument('--scan', action='store_true', help='标出冻结、低运动、黑场和静音区间，统计剪点与镜长，供定位查看')
+    inspect.add_argument('--changes', action='store_true', help='找画面变化，列出前后帧时间和局部裁区（需要 render）')
+    inspect.add_argument('--fps', type=float, help='仅用于 --changes，默认每秒扫描 6 帧')
+    inspect.add_argument('--start', type=float, help='仅限制 --changes 的起点（秒）')
+    inspect.add_argument('--end', type=float, help='仅限制 --changes 的终点（秒，不含）')
     inspect.add_argument('--freeze-seconds', type=float, default=1.0)
     inspect.add_argument('--silence-seconds', type=float, default=.5)
     inspect.add_argument('--low-motion-seconds', type=float, default=1.5, help='低运动区间的最短秒数，默认 1.5；安静的观察片可放宽')
     inspect.add_argument('--low-motion-level', type=float, default=1.2, help='低运动阈值（缩小灰度画面的平均帧差，0–255），默认 1.2')
-    inspect.add_argument('--timeline', help='合成时间表；--scan 结果据此标注镜头 ID')
+    inspect.add_argument('--timeline', help='合成时间表，供 --scan 和 --changes 标注镜头 ID')
     inspect.add_argument('--hold', action='append', dest='holds', metavar='START-END',
                          help='有意停留的区间（秒），落在其中的冻结和低运动区间标为 intended；可重复，与 --scan 一起用')
     inspect.add_argument('--drop', action='append', type=float, dest='drops', metavar='SECONDS',
@@ -207,10 +211,14 @@ def parser():
     frames.add_argument('--height', type=int, help='帧高，默认项目画幅')
     frames.add_argument('--jpeg-quality', type=int, default=3, help='JPEG 质量 2–31，越小越好，默认 3')
     frames.add_argument('--force', action='store_true', help='目录已有帧时用新素材替换')
-    sheet = commands.add_parser('sheet', help='按时间抽帧生成带时间与镜头标注的联系表')
+    sheet = commands.add_parser('sheet', help='按时间、画面变化或指定事件生成联系表和局部对照图')
     sheet.add_argument('file')
     sheet.add_argument('--output', required=True)
-    sheet.add_argument('--fps', type=float, default=2.0)
+    sheet.add_argument('--fps', type=float, help='常规联系表默认每秒取 2 帧，自动选帧默认每秒扫描 6 帧')
+    sheet.add_argument('--adaptive', action='store_true', help='按时间覆盖、镜头和画面变化选帧')
+    sheet.add_argument('--changes', action='store_true', help='自动选帧，另出变化区域的前后放大对照图')
+    sheet.add_argument('--events', help='按 JSON 中的事件时刻及前后画面取帧，可与自动选帧合用')
+    sheet.add_argument('--budget', type=int, help='自动或事件模式最多选多少个不同的源帧（默认 96，最多 600）')
     sheet.add_argument('--start', type=float)
     sheet.add_argument('--end', type=float)
     sheet.add_argument('--timeline', help='合成时间表；标注镜头 ID 与字幕，--cuts 据此定位剪点')
@@ -318,6 +326,7 @@ def dispatch(args):
                              audio_check=args.audio_check, min_mean_dbfs=args.min_mean_dbfs, max_peak_dbfs=args.max_peak_dbfs,
                              expected_loudness_lufs=args.expect_loudness_lufs, loudness_tolerance=args.loudness_tolerance,
                              scan=args.scan, freeze_seconds=args.freeze_seconds, silence_seconds=args.silence_seconds,
+                             changes=args.changes, change_fps=args.fps, start=args.start, end=args.end,
                              timeline=args.timeline, holds=args.holds, drops=args.drops, beat_seconds=args.beat_seconds,
                              low_motion_seconds=args.low_motion_seconds, low_motion_level=args.low_motion_level)
     if args.command == 'compare':
@@ -330,6 +339,7 @@ def dispatch(args):
             raise NTFError('sheet_parameters', '--cuts 与 --start/--end 二选一。')
         return contact_sheet(args.file, output=args.output, fps=args.fps, start=args.start, end=args.end,
                              timeline=args.timeline, cuts=args.cuts, cut_padding=args.cut_padding,
+                             adaptive=args.adaptive, changes=args.changes, events=args.events, budget=args.budget,
                              cell_width=args.cell_width, columns=args.columns, max_cells=args.max_cells,
                              jpeg_quality=args.jpeg_quality)
     if args.command == 'normalize':

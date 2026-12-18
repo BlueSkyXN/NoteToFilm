@@ -25,7 +25,7 @@ def run():
             raise SystemExit(f'需要 {tool}；媒体测试不能跳过。')
     encoders = subprocess.check_output(['ffmpeg', '-hide_banner', '-encoders'], text=True)
     available = {line.split()[1] for line in encoders.splitlines() if len(line.split()) > 1}
-    for encoder in ('libx264', 'libmp3lame', 'aac', 'png'):
+    for encoder in ('libx264', 'libmp3lame', 'aac', 'png', 'ppm'):
         if encoder not in available:
             raise SystemExit(f'FFmpeg 缺少编码器：{encoder}')
     synchronized = subprocess.run(

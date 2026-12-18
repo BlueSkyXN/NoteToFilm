@@ -266,7 +266,7 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
                   expected_loudness_lufs=None, loudness_tolerance=1,
                   scan=False, freeze_seconds=1.0, silence_seconds=.5, timeline=None, holds=None,
                   low_motion_seconds=1.5, low_motion_level=1.2,
-                  drops=None, beat_seconds=.5):
+                  drops=None, beat_seconds=.5, changes=False, change_fps=None, start=None, end=None):
     source = Path(source).expanduser().resolve()
     if frames < 1 or frames > 30 or max_width < 16 or max_width > 4096 or not 1<=jpeg_quality<=95:
         raise NTFError('inspect_parameters', 'Use 1–30 frames, width 16–4096, and JPEG quality 1–95.')
@@ -285,9 +285,14 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
         raise NTFError('inspect_parameters', '--drop 与 --beat-seconds 须为正的秒数。')
     if holds and not scan:
         raise NTFError('inspect_parameters', '--hold 与 --scan 一起使用。')
+    if not changes and any(value is not None for value in (change_fps, start, end)):
+        raise NTFError('inspect_parameters', 'inspect 的 --fps、--start、--end 需与 --changes 一起使用。')
     if at_seconds and (info['kind']!='video' or any(not math.isfinite(t) or t<0 or t>=info.get('duration_seconds',0) for t in at_seconds)):
         raise NTFError('inspect_parameters', 'Requested frame times must lie inside a measurable video.')
     result = {'media':info, 'full_decode':'not_requested', 'previews':[]}
+    if changes:
+        from .changes import change_report
+        result['changes'] = change_report(source, info, fps=change_fps, start=start, end=end, timeline=timeline)
     checks = []
     def check(name, passed, wanted, actual):
         checks.append({'name':name,'passed':bool(passed),'expected':wanted,'actual':actual})

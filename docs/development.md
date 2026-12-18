@@ -4,7 +4,7 @@
 
 ## 准备环境
 
-需要 Python 3.11 及以上，以及带 libx264、libmp3lame、aac、png 编码器的 FFmpeg 和 ffprobe。
+需要 Python 3.11 及以上，以及带 libx264、libmp3lame、aac、png、ppm 编码器的 FFmpeg 和 ffprobe。变化分析和事件取帧通过 PPM 管道读取旋转后的 RGB 画面。
 
 ```bash
 python3 -m venv .venv
