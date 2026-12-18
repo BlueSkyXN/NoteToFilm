@@ -63,6 +63,21 @@ class SkillsInstallationTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.tmp_path = Path(self.directory.name)
 
+    def test_installer_identifies_cli_and_explains_both_component_choices(self):
+        script = ROOT / "scripts/install.py"
+        help_text = subprocess.check_output([sys.executable, str(script), "--help"], text=True)
+        self.assertIn("NoteToFilm CLI", help_text)
+        self.assertNotIn("plugin", help_text.lower())
+        runtime = self.tmp_path / "runtime"
+        missing = subprocess.run([sys.executable, str(script), "--runtime-dir", str(runtime)],
+                                 capture_output=True, text=True)
+        self.assertEqual(missing.returncode, 1)
+        report = json.loads(missing.stdout)
+        self.assertEqual(report["code"], "installation_failed")
+        for flag in ("--runtime-only", "--skills-dir"):
+            self.assertIn(flag, report["message"])
+        self.assertFalse(runtime.exists())
+
     def test_seven_skills_have_valid_metadata_and_self_contained_references(self):
         assert {path.name for path in (ROOT / ".agents/skills").iterdir() if path.is_dir()} == set(NAMES)
         for name in NAMES:
@@ -328,7 +343,7 @@ class SkillsInstallationTests(unittest.TestCase):
             assert "notetofilm-cli/docs/protocol.md" in names
             assert not any(name.endswith(("company-config.json", "/.env")) for name in names)
             assert sum(name.endswith("/SKILL.md") for name in names) == 7
-        with self.assertRaisesRegex(ValueError, "outside"):
+        with self.assertRaisesRegex(ValueError, "dist/"):
             package.build(source, source / "bad.zip")
 
     def test_versioned_dist_archives_match_external_outputs(self):
@@ -418,6 +433,26 @@ class SkillsInstallationTests(unittest.TestCase):
         shutil.rmtree(source)
         check=subprocess.run([command,'install-info'],cwd=self.tmp_path,capture_output=True,text=True,check=True)
         self.assertEqual(json.loads(check.stdout)['revision'],2)
+
+    def test_code_only_upgrade_checks_the_web_interface_and_rolls_back(self):
+        source = fixture_source(self.tmp_path)
+        runtime = self.tmp_path / "runtime"
+        args = [sys.executable, str(source / "scripts/install.py"), "--runtime-only", "--runtime-dir", str(runtime)]
+        first = json.loads(subprocess.check_output(args))
+        python = first["python_module_argv"][0]
+        purelib = subprocess.check_output([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                                         text=True).strip()
+        incomplete = Path(purelib) / "playwright"
+        incomplete.mkdir()
+        (incomplete / "__init__.py").write_text("")
+        marker = runtime / "installation.json"
+        marker.write_text(json.dumps({**json.loads(marker.read_text()), "with_web": True}))
+        before = marker.read_bytes()
+        updated = subprocess.run(args + ["--upgrade", "--code-only"], capture_output=True, text=True)
+        self.assertEqual(updated.returncode, 1)
+        self.assertIn("Playwright", json.loads(updated.stdout)["message"])
+        self.assertEqual(marker.read_bytes(), before)
+        self.assertTrue(json.loads(subprocess.check_output([python, "-I", "-m", "notetofilm_cli"]))["fixture"])
 
     @unittest.skipIf(os.name == 'nt', 'POSIX runtime rollback proof')
     def test_failed_code_only_upgrade_restores_package_and_installation_record(self):

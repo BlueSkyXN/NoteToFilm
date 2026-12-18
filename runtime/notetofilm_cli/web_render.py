@@ -264,15 +264,26 @@ def _settings(project, width, height, fps):
     return {key: result[key] for key in ('width', 'height', 'fps', 'fps_expression')}
 
 
+def playwright_entry():
+    """安装检查和网页渲染使用同一入口。导入接口时不启动浏览器。"""
+    try:
+        from playwright.sync_api import sync_playwright
+    except (ImportError, OSError):
+        return None
+    return sync_playwright
+
+
 class _Session:
     """Local HTTP server over the project plus one headless browser page."""
 
     def __init__(self, project, page, settings, duration, dpr=1, text_check=False):
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError as exc:
-            raise NTFError('web_dependency_missing', '网页动画渲染需要 Playwright：在运行环境安装 web 可选依赖'
-                           '（pip install playwright），再安装 Chromium（python -m playwright install chromium）或使用本机 Chrome。') from exc
+        sync_playwright = playwright_entry()
+        if sync_playwright is None:
+            if getattr(sys, 'frozen', False):
+                raise NTFError('web_dependency_missing', '此独立程序不含 Playwright。请改用已安装 web 可选依赖的 '
+                               'NoteToFilm CLI，可用 ntf install-info --require-web 检查所选入口。')
+            raise NTFError('web_dependency_missing', '无法导入 Playwright。请用安装器加 --with-web，或在当前 Python '
+                           '环境安装 web 可选依赖。使用本机 Chrome 或执行 python -m playwright install chromium。')
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), partial(PageHandler, directory=str(project.root)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.errors = []

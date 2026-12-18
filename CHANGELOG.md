@@ -9,6 +9,8 @@ CLI 与 Web 分别编号，版本号遵循语义化版本。
 - 产品显示名统一为 NoteToFilm CLI，插件 ID 和 Python 发行包改为 `notetofilm-cli`，模块改为 `notetofilm_cli`。命令仍为 `ntf`。安装器可升级旧版，旧 Python 调用继续可用。通过 pip 安装的旧包请按[迁移说明](README.md#从旧包名升级)切换。
 - 安装器可用 `--bin-dir` 把 `ntf` 放入指定的命令目录，并返回同一环境的 Python 模块调用参数。已有同名入口指向别处时保留原文件。
 - 七个 Skill 按安装来源选择入口，开发时可核对实际代码位置，避免误用另一个工作树的同版本 CLI。
+- 安装帮助和报错统一使用 NoteToFilm CLI，说明单独安装命令或同时安装七个 Skill 的选项。
+- 修复 `ntf install-info --require-web` 在只有 Playwright 版本记录时误报通过的问题。独立程序缺少网页渲染能力时会提示切换到 Python 安装版。
 - 修正本机独立构建的体积统计，排除符号链接重复计入的动态库。
 
 ## CLI 0.10.0 · 2026-12-19

@@ -30,12 +30,12 @@ def parser():
     routes = commands.add_parser("routes", help="List configured model routes without calling them")
     routes.add_argument("--config")
     routes.add_argument("--connections-file", help="Bind matching connection values from an external private JSON file")
-    info = commands.add_parser("install-info", help="Show runtime and local media dependencies")
-    info.add_argument('--require-audio', action='store_true')
-    info.add_argument('--require-render', action='store_true')
-    info.add_argument('--require-web', action='store_true', help='检查网页动画渲染所需的 Playwright 与 FFmpeg')
-    info.add_argument('--font-file')
-    info.add_argument('--font-index', type=int, default=0, help='Face index inside a TTC/OTC font collection')
+    info = commands.add_parser("install-info", help="查看 NoteToFilm CLI 的安装位置、版本和媒体依赖")
+    info.add_argument('--require-audio', action='store_true', help='检查 Edge TTS 和 ffprobe')
+    info.add_argument('--require-render', action='store_true', help='检查 Pillow、FFmpeg 的 overlay 滤镜和 ffprobe')
+    info.add_argument('--require-web', action='store_true', help='检查能否导入 Playwright 同步接口和找到 FFmpeg，不启动浏览器')
+    info.add_argument('--font-file', help='检查指定的字体文件能否加载')
+    info.add_argument('--font-index', type=int, default=0, help='TTC 或 OTC 字体集中的字体序号，从 0 开始')
     imp = commands.add_parser("import", help="Copy actual media into the project and register it")
     imp.add_argument("project")
     imp.add_argument("file")
@@ -364,6 +364,7 @@ def dispatch(args):
             raise NTFError('review_server_failed', str(exc)) from exc
     if args.command == "install-info":
         from .text_overlay import render_support
+        from .web_render import playwright_entry
         try:
             edge_version = importlib.metadata.version("edge-tts")
         except importlib.metadata.PackageNotFoundError:
@@ -374,9 +375,10 @@ def dispatch(args):
                 "ffprobe": shutil.which("ffprobe"), "edge_tts": edge_version,
                 "text_rendering": support}
         try:
-            result["web_rendering"] = {"playwright": importlib.metadata.version("playwright")}
+            web_version = importlib.metadata.version("playwright") if playwright_entry() is not None else None
         except importlib.metadata.PackageNotFoundError:
-            result["web_rendering"] = {"playwright": None}
+            web_version = None
+        result["web_rendering"] = {"playwright": web_version}
         marker = Path(sys.prefix).parent/'installation.json'
         if marker.is_file():
             installed = read_json(marker)

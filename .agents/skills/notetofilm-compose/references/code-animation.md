@@ -10,7 +10,9 @@
 | 图片分层显露、遮罩、路径展开、裁切推近 | `ntf motion` 已能表达，清单更容易复用和修改 |
 | 写实人物、手部动作、实拍质感 | 图片或视频生成，或已有素材 |
 
-`ntf web-render` 需要运行环境装有 Playwright（web 可选依赖），并能找到 Chromium 或本机 Google Chrome；`--subframes` 和 `--range` 还要 render 可选依赖里的 Pillow。`ntf install-info` 的 `web_rendering` 显示是否可用，`--require-web` 缺依赖时返回非零；缺少时先说明用途并取得同意再安装（安装器装出的工具用 `--with-web` 重装或升级）。
+先用 `ntf install-info --require-web` 确认当前 CLI 能导入 Playwright 同步接口并找到 FFmpeg，再用 `web-render --preview-time` 验证 Chromium 或本机 Chrome 能渲染项目页面。`--subframes` 和 `--range` 还需要 render 可选依赖里的 Pillow。
+
+本机构建的 `dist/ntf` 不含 Playwright，优先切换到已装 web 依赖的 Python 入口。需要安装时先说明用途并取得同意。使用安装器升级时加 `--with-web` 并保留原有的其他依赖选项。
 
 ## 从骨架开始
 

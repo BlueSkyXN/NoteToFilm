@@ -9,7 +9,7 @@
 | 操作 | 命令 |
 |---|---|
 | 建项目 | `ntf init PROJECT --title TITLE` |
-| 查看运行环境与字幕渲染能力 | `ntf install-info [--font-file FONT --font-index N]` |
+| 查看 CLI 来源、媒体依赖和字体可用性 | `ntf install-info [--require-audio] [--require-render] [--require-web] [--font-file FONT --font-index N]` |
 | 查看实际通道 | `ntf routes --config FILE` |
 | 导入媒体 | `ntf import PROJECT FILE --select SLOT` |
 | 项目声音、画幅、字幕和路由默认值 | `ntf settings PROJECT [--voice VOICE --rate=-8% --width 1280 --height 720 --fps 24]` |
@@ -63,7 +63,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 ## 运行环境和连接 · install-info、routes
 
-`install-info --require-audio --require-render --require-web --font-file FONT`可检查实际入口的依赖与字体可读性（`--require-web` 查 Playwright 与 FFmpeg，不启动浏览器），失败同样返回非零退出码。字体内容、画面语义和叙事效果仍需审阅。
+`ntf install-info` 显示当前入口的 `package`、`python` 和媒体依赖。按任务选用 `--require-audio`、`--require-render`、`--require-web` 或 `--font-file FONT`。任一指定检查失败都返回非零退出码。`--require-web` 检查能否导入 Playwright 同步接口并找到 FFmpeg，不启动浏览器。要确认浏览器能渲染项目页面，用 `web-render --preview-time` 取一帧。
 
 `routes`、`generate`、`run`接受`--config ROUTES`，也可设置 `NTF_CONFIG`。ROUTES保存模型、协议、能力和认证环境变量名，不含密钥。密钥取认证引用的环境变量；环境变量没有设置时，命令启动时读入 `.env`（读取顺序见 `runtime.md`）。地址依次取 ROUTES 里直接写的 `base_url`、`base_url_env` 指向的环境变量，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源和实际读取的 `env_files`。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
 

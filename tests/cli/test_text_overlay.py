@@ -46,6 +46,12 @@ class TextOverlayTests(unittest.TestCase):
         self.assertIsInstance(support['ffmpeg_subtitles'], bool)
         self.assertTrue(support['ffmpeg_overlay'])
 
+    def test_missing_pillow_gives_cli_install_option(self):
+        with patch.dict('sys.modules', {'PIL': None}), self.assertRaises(NTFError) as failure:
+            prepare_text_renderer(self.root, self.manifest['output'], ['caption'], [])
+        self.assertEqual(failure.exception.code, 'text_dependency_missing')
+        self.assertIn('--with-render', str(failure.exception))
+
     def test_missing_libass_stops_before_scene_encoding(self):
         manifest = copy.deepcopy(self.manifest)
         manifest['output']['subtitle_renderer'] = 'libass'

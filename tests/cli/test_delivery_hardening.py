@@ -230,14 +230,30 @@ class BackgroundLayerTests(unittest.TestCase):
         self.assertEqual(json.loads((project.root/'project.json').read_text(encoding='utf-8'))['background_audio'],{'asset_id':asset['id']})
 
 class InstallInfoTests(unittest.TestCase):
+    def test_web_metadata_without_sync_api_does_not_pass(self):
+        # 独立程序可能保留 Playwright 的版本信息，却没有网页渲染所用的模块。
+        stdout = io.StringIO()
+        with patch('importlib.metadata.version', return_value='1.0'), \
+                patch.dict('sys.modules', {'playwright.sync_api': None}), \
+                contextlib.redirect_stdout(stdout):
+            code = main(['install-info', '--require-web'])
+        result = json.loads(stdout.getvalue())
+        self.assertIsNone(result['web_rendering']['playwright'])
+        self.assertFalse(result['verification']['passed'])
+        self.assertEqual(code, 2)
+
     def test_require_web_reports_playwright_and_ffmpeg(self):
-        import importlib.util
-        stdout=io.StringIO()
-        with contextlib.redirect_stdout(stdout):code=main(['install-info','--require-web'])
-        result=json.loads(stdout.getvalue())
-        expected=bool(importlib.util.find_spec('playwright') and shutil.which('ffmpeg'))
-        check=next(c for c in result['verification']['checks'] if c['name']=='web_dependencies')
-        self.assertEqual(check['passed'],expected)
-        self.assertEqual(code,0 if expected else 2)
+        api = types.SimpleNamespace(sync_playwright=Mock())
+        stdout = io.StringIO()
+        with patch('importlib.metadata.version', return_value='1.0'), \
+                patch.dict('sys.modules', {'playwright.sync_api': api}), \
+                contextlib.redirect_stdout(stdout):
+            code = main(['install-info', '--require-web'])
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result['web_rendering']['playwright'], '1.0')
+        expected = bool(shutil.which('ffmpeg'))
+        self.assertEqual(result['verification']['checks'], [{'name': 'web_dependencies', 'passed': expected}])
+        self.assertEqual(code, 0 if expected else 2)
+        api.sync_playwright.assert_not_called()
 
 if __name__=='__main__':unittest.main()

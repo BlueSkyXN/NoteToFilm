@@ -16,13 +16,14 @@ ntf install-info
 ntf --help
 ```
 
-使用 Python 3.11 或更高版本。处理媒体还需要 FFmpeg 和 ffprobe。按使用场景选择一种安装方式。
+两种安装方式都需要 Python 3.11 或更高版本，处理媒体还需要 FFmpeg 和 ffprobe。装好后可直接运行 `ntf`，也可用同一环境的 Python 调用 CLI。
 
-| 使用场景 | 怎样安装 |
-|---|---|
-| 日常制作，配合 Agent | 从源码包[安装 CLI 与七个 Skill](#安装到其他客户端)，安装后可移走源码 |
-| 只要命令 | 使用下面的基础安装，或在自己的 Python 环境里安装发行版 wheel |
-| 修改源码并立即试用 | 在对应工作树里做[可编辑安装](#从仓库运行)，每个工作树使用独立环境 |
+| 安装方式 | 适用场景 | 更新方式 |
+|---|---|---|
+| **稳定版安装** | 日常制作。从[发行页](https://github.com/BlueSkyXN/NoteToFilm/releases)下载对应版本的 ZIP 或 tar.gz，[只安装命令](#只安装命令)或[同时安装七个 Skill](#安装到其他客户端) | 安装后可移走源码。升级时用新版安装器、原目录和 `--upgrade` |
+| **源码开发安装** | 需要修改代码。在长期保留的工作树里做[可编辑安装](#从仓库运行) | 源码改动在下次运行时生效。依赖、包名或命令入口变化时重新安装 |
+
+已有 Python 环境、只需要 CLI 时，也可用 `python -m pip install /path/to/package.whl` 安装发行页的 wheel，将路径换成实际文件。wheel 不含七个 Skill，升级也使用 pip。旧版本的文件名和调用方式见该版本随附的 README，切换包名时按[迁移说明](#从旧包名升级)操作。
 
 ### 只安装命令
 
@@ -30,7 +31,7 @@ ntf --help
 
 ```bash
 python3 scripts/install.py --runtime-only \
-  --runtime-dir "$HOME/.local/share/notetofilm" \
+  --runtime-dir "$HOME/.local/share/notetofilm-cli" \
   --bin-dir "$HOME/.local/bin"
 ntf --version
 ```
@@ -38,7 +39,7 @@ ntf --version
 若目录不在 `PATH` 中，可直接运行安装结果里的 `ntf_command`。`--bin-dir` 可省略。Windows 的命令入口为 `ntf.cmd`。同一环境中也可通过 Python 调用，例如上面的独立安装可运行以下命令。
 
 ```bash
-"$HOME/.local/share/notetofilm/venv/bin/python" -I -m notetofilm_cli --version
+"$HOME/.local/share/notetofilm-cli/venv/bin/python" -I -m notetofilm_cli --version
 ```
 
 基础安装无需下载第三方 Python 依赖。按需加 `--with-audio` 配音、`--with-render` 制作联系表和渲染图文，或 `--with-web` 渲染网页动画。功能和依赖见[安装到其他客户端](#安装到其他客户端)。
@@ -95,7 +96,7 @@ ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --exp
 ```bash
 python3 scripts/install.py \
   --skills-dir /path/to/client/skills \
-  --runtime-dir /path/to/notetofilm-runtime \
+  --runtime-dir /path/to/notetofilm-cli \
   --bin-dir "$HOME/.local/bin" \
   --with-audio --with-render --with-web
 ```
@@ -122,7 +123,7 @@ python3 scripts/install.py \
 
 ### 从旧包名升级
 
-命令仍是 `ntf`，原制作项目无需迁移。新脚本使用 `python -m notetofilm_cli`。兼容入口继续支持 `python -m notetofilm_local` 和原来的模块导入。
+命令仍是 `ntf`，原制作项目无需迁移。新脚本使用 `python -m notetofilm_cli`。兼容入口继续支持 `python -m notetofilm_local` 和原来的模块导入。升级后用 `ntf install-info` 核对 `package` 指向 `notetofilm_cli`，并检查 `python` 是否为目标环境的解释器。
 
 - **用安装器安装的 CLI 或 Skill**　使用新版源码包和原来的目标目录，加 `--upgrade`。安装器识别旧标记，升级后写入新标识。只装 CLI 的环境仍可加 `--code-only` 保留依赖。
 - **用 pip 或可编辑模式安装的旧包**　两个发行包都提供 `ntf`。在目标虚拟环境里先卸载旧发行包，再安装新 wheel 或从新版源码重新做可编辑安装。沿用原来需要的可选依赖。例如在新版源码根目录执行以下命令。

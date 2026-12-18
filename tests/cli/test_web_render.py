@@ -377,6 +377,14 @@ class WebRenderEntryTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'web_dependency_missing')
         self.assertIn('playwright', str(error.exception))
 
+    def test_frozen_program_points_to_a_web_capable_cli(self):
+        with mock.patch.object(sys, 'frozen', True, create=True), mock.patch.dict(sys.modules, {'playwright.sync_api': None}):
+            with self.assertRaises(NTFError) as error:
+                web_render.web_render(self.project, 'animation/s01', scene_id='s01', duration=1)
+        self.assertEqual(error.exception.code, 'web_dependency_missing')
+        self.assertIn('ntf install-info --require-web', str(error.exception))
+        self.assertNotIn('pip install', str(error.exception))
+
     def test_fingerprint_follows_page_files_and_settings(self):
         page = _page(self.project, 'animation/s01')
         settings = {'width': 640, 'height': 360, 'fps': 24.0, 'fps_expression': '24'}
