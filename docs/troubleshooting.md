@@ -109,7 +109,7 @@
 | `transition_too_long`、`transition_narration_overlap`、`transition_subtitle_overlap`、`transition_text_overlap` | 转场太长，或与旁白、字幕、配字重叠 | 缩短转场，或调整旁白开始时间与字幕时段 |
 | `text_does_not_fit` | 字幕或配字比画面还高 | 调小字号或缩短文字 |
 | `media_duration_unknown` | 读不到视频或旁白时长 | 用 `ntf inspect --decode` 检查该文件是否完整 |
-| `render_duration_mismatch` | 输出时长与时间表不符 | 检查素材是否完整、变速参数是否合理，再重新合成 |
+| `render_duration_mismatch` | 视频轨时长与时间表不符 | 若旧版含一两帧的片段，升级到 0.17.1 或更高版本后重新合成。仍有偏差时，用 `--keep-intermediates` 核对镜头时长、素材和变速参数 |
 | `timing_requires_split` | 有镜头超过 `--max-seconds` | 先拆分镜头，再回填时长 |
 
 ## 网页动画

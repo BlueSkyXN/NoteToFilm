@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -102,6 +103,66 @@ class MediaComposeTests(unittest.TestCase):
         parts = [pcm(p["audio"]) for p in tracks]
         self.assertEqual(parts[0], bytes(2400 * 4))  # 50 毫秒，比一个完整的 FLAC 块短。
         self.assertEqual(pcm(result["stems"][0]["path"]), b"".join(parts))
+
+    def assert_video_clock(self, path, frames, rate):
+        report = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "packet=pts,dts:stream=time_base,start_time,duration,nb_frames", "-of", "json", str(path)]))
+        stream, = report["streams"]
+        tick = float(Fraction(stream["time_base"]))
+        self.assertEqual(int(stream["nb_frames"]), frames)
+        self.assertAlmostEqual(float(stream["start_time"]), 0, delta=tick)
+        self.assertAlmostEqual(float(stream["duration"]), frames / rate, delta=2 * tick + 1e-6)
+        packets = report["packets"]
+        self.assertEqual(len(packets), frames)
+        for i, pts in enumerate(sorted(p["pts"] for p in packets)):
+            self.assertAlmostEqual(pts * tick, i / rate, delta=tick + 1e-7)
+        for a, b in zip(packets, packets[1:]):
+            self.assertAlmostEqual((b["dts"] - a["dts"]) * tick, 1 / rate, delta=tick + 1e-7)
+
+    def test_single_frame_intro_preserves_picture_audio_and_embedded_subtitles(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["output"].update(width=160, height=90, fps=15, audio_tracks="dual", subtitles_mode="embed")
+        manifest["scenes"].insert(0, {"id": "intro", "duration_seconds": .05, "audio_policy": "silent",
+                                      "visuals": [{"path": "assets/fixture-video.mp4"}]})
+        dest = self.root / "short-intro"
+        result = compose(self.root, manifest, dest, stems=True)
+        self.assert_video_clock(result["video_path"], 70, 15)
+        self.assertAlmostEqual(result["media"]["audio_duration_seconds"], 70 / 15, delta=.001)
+        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", result["stems"][0]["path"],
+                                       "-f", "s16le", "-"])
+        self.assertEqual(len(pcm), 224000 * 4)
+        self.assertEqual(pcm[:3200 * 4], bytes(3200 * 4))
+        subtitle = subprocess.check_output(["ffmpeg", "-v", "error", "-i", result["video_path"],
+                                            "-map", "0:s:0", "-f", "srt", "-"], text=True)
+        self.assertIn("00:00:00,267 --> 00:00:01,467", subtitle)
+
+    def test_short_cuts_preserve_decoded_frame_order_within_and_between_scenes(self):
+        def pixels(path):
+            return subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", str(path),
+                                            "-map", "0:v", "-fps_mode", "passthrough", "-threads", "1",
+                                            "-f", "rawvideo", "-"])
+
+        groups = [[2], [1, 8, 2, 6], [1], [9], [2]]
+        for fps in ("30", "24000/1001"):
+            rate = float(Fraction(fps))
+            scenes = [{"id": f"s{i}", "audio_policy": "silent",
+                       "visuals": [{"path": "assets/fixture-video.mp4" if n > 2 else "assets/fixture-image.png",
+                                    "duration_seconds": n / rate} for n in group]}
+                      for i, group in enumerate(groups)]
+            manifest = {"output": {"width": 160, "height": 90, "fps": fps}, "scenes": scenes}
+            dest = self.root / ("short-cuts-" + fps.replace("/", "-"))
+            result = compose(self.root, manifest, dest)
+            expected = bytearray()
+            for i, group in enumerate(groups):
+                folder = dest / f"segments/scene_{i:04d}"
+                self.assert_video_clock(folder / "video.mov", sum(group), rate)
+                for path in sorted(folder.glob("visual_*.mov")):
+                    expected.extend(pixels(path))
+            total = sum(map(sum, groups))
+            self.assert_video_clock(result["video_path"], total, rate)
+            self.assertEqual(len(expected), total * 160 * 90 * 3 // 2)
+            self.assertEqual(hashlib.sha256(pixels(result["video_path"])).digest(), hashlib.sha256(expected).digest())
 
     def test_plan_only_real_timing_and_no_fake_subtitles(self):
         manifest = {"output": {"width": 160, "height": 90, "fps": 10}, "scenes": [{

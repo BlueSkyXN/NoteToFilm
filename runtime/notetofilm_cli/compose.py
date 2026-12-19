@@ -369,15 +369,34 @@ def _render_visual(visual, settings, output):
     run_media_command(args)
 
 
-def _concat_list(paths, destination):
+def _concat_list(paths, destination, *, windows=None):
     lines = []
-    for path in paths:
+    previous = 0
+    for index, path in enumerate(paths):
         relative = Path(path).relative_to(destination.parent).as_posix()
         # These are generated filenames, never caller-provided names.
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", relative):
             raise NTFError("compose_invalid", "Internal concat path is not representable.")
         lines.append(f"file '{relative}'")
+        if windows is not None:
+            # 按时间表指定下段起点，避免沿用旧 MOV 中过短的轨道时长。按累计边界取整。
+            part = windows[index]
+            end = round((part["start_seconds"] + part["duration_seconds"]) * 1_000_000)
+            lines.append(f"duration {(end - previous) / 1_000_000:.6f}")
+            previous = end
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _copy_picture(settings, visuals):
+    """拼接独立编码的片段时保留显示顺序，让解码时钟连续。"""
+    args = ["-c:v", "copy"]
+    # 当前 libx264 配置最多提前两帧解码，只有一两帧的片段却从 DTS=0 开始。
+    delay = 2
+    if any(v["frames"] <= delay for v in visuals):
+        # DTS 按包顺序递增。把每个原始 PTS 对齐到最近的显示帧，保留 B 帧的重排顺序。
+        step = f'(1/(TB*({settings["fps_expression"]})))'
+        args += ["-bsf:v", f"setts=pts=round(round(PTS/{step})*{step}):dts=round((N-{delay})*{step})"]
+    return args
 
 
 def _render_picture(scene, settings, directory):
@@ -388,9 +407,10 @@ def _render_picture(scene, settings, directory):
         segments.append(path)
     picture = directory / "video.mov"
     listing = directory / "visuals.txt"
-    _concat_list(segments, listing)
-    run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing), "-map", "0:v:0",
-                                    "-an", "-c:v", "copy", "-t", _seconds(scene["duration_seconds"]), str(picture)])
+    _concat_list(segments, listing, windows=scene["visuals"])
+    run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing), "-map", "0:v:0", "-an"]
+                      + _copy_picture(settings, scene["visuals"])
+                      + ["-t", _seconds(scene["duration_seconds"]), str(picture)])
     return picture
 
 
@@ -449,14 +469,14 @@ def _render_scene(scene, settings, directory, audio_format, cached=None):
             "audio": audio or _render_sound(scene, sound)}
 
 
-def _cut_input(paths, stack, listing=None):
+def _cut_input(paths, stack, listing=None, *, windows=None):
     # 共用文件和新片段可能在不同目录。从它们的公共父目录写相对路径，保持 FFmpeg safe=1。
     if listing is None or not all(path.is_relative_to(listing.parent) for path in paths):
         parent = Path(os.path.commonpath([path.parent for path in paths]))
         with tempfile.NamedTemporaryFile(dir=parent, prefix="ntf-cut-", suffix=".txt", delete=False) as tmp:
             listing = Path(tmp.name)
         stack.callback(listing.unlink, missing_ok=True)
-    _concat_list(paths, listing)
+    _concat_list(paths, listing, windows=windows)
     return ["-f", "concat", "-safe", "1", "-i", str(listing)]
 
 
@@ -708,14 +728,16 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
             track_files.extend(rendered)
         if reuse:
             result["reuse"] = reuse.report
-        if any(scene['transition']['type'] != 'cut' for scene in scenes):
+        hard_cuts = all(scene['transition']['type'] == 'cut' for scene in scenes)
+        if not hard_cuts:
             joined = segment_root / 'joined.mov'
             _join_scenes(rendered, scenes, settings, joined)
             picture_input = ['-i', str(joined)]
             audio_index = 0
             cut_samples = None
         else:
-            picture_input = _cut_input([pair["video"] for pair in rendered], playlists, segment_root / "scenes.txt")
+            picture_input = _cut_input([pair["video"] for pair in rendered], playlists,
+                                       segment_root / "scenes.txt", windows=scenes)
             sounds = [pair["audio"] for pair in rendered]
             if len({path.suffix for path in sounds}) == 1:
                 picture_input += _cut_input(sounds, playlists)
@@ -750,6 +772,8 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
                      "Outline=1,MarginV=16")
             args += ["-vf", f"subtitles=filename=subtitles.srt:force_style='{style}'", "-c:v", "libx264",
                      "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-threads", "1"]
+        elif hard_cuts:
+            args += _copy_picture(settings, (v for scene in scenes for v in scene["visuals"]))
         else:
             args += ["-c:v", "copy"]
         args += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-t", _seconds(cursor),
@@ -774,7 +798,8 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
                 _embed_subtitles(partial, tracks, with_subtitles)
                 partial = with_subtitles
         actual = probe(partial)
-        if abs(actual["duration_seconds"] - cursor) > max(0.1, 1.1 / settings["fps"]):
+        tolerance = .5 / settings["fps"] if hard_cuts else max(0.1, 1.1 / settings["fps"])
+        if abs(actual["duration_seconds"] - cursor) > tolerance:
             raise NTFError("render_duration_mismatch", "Rendered duration differs from the planned frame timeline.",
                            {"planned_seconds": cursor, "actual_seconds": actual["duration_seconds"]})
         partial.replace(video_path)
