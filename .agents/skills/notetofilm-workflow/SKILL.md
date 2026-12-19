@@ -15,7 +15,9 @@ description: "从材料制作完整视频，或跨阶段修改、继续已有视
 
 ## 从当前进度接手
 
-首次运行或切换环境时核对[本机入口](references/runtime.md)。同一环境、版本已确认的公共说明可复用，操作时只查[命令](references/commands.md)和[项目格式](references/project-format.md)里的相关部分。按客户端或安装器提供的位置找技能。
+只审看或比较已有媒体时，现有画面、声音或测量结果足够就直接判断，缺什么再补查什么。涉及上传时先核对素材授权，只限本机时用本地工具。
+
+需要运行 CLI 时，首次使用或切换环境后核对[本机入口](references/runtime.md)。同一环境、版本已确认的公共说明可复用，操作时只查[命令](references/commands.md)和[项目格式](references/project-format.md)里的相关部分。按客户端或安装器提供的位置找技能。
 
 接着跑任务用 `ntf status PROJECT` 看当前依赖。按成片返修用 `ntf trace PROJECT` 查历史版本，再按[版本与修改入口](references/revision.md)找到当时的时间表、素材与可编辑源。需要新项目时用 `ntf init PROJECT --title TITLE`。
 

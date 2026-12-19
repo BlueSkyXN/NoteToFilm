@@ -83,5 +83,5 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 ## 给后续 Agent
 
 - 设计方法集中在 `notetofilm-direct`：设计选择、风格库、常见默认做法、段落卡与转场对模板。
-- 观看成片用 `ntf sheet`（联系表）和 `ntf inspect --scan`；合成说明在 `notetofilm-compose/references/`。
+- 审片按问题选择直接查看音视频、对照画面或技术测量。只检查已有媒体无需建项目，涉及上传先核对授权。检查方法见 `notetofilm-compose/references/delivery.md`。
 - 过程记录放 `local/`（全局 gitignore 已忽略），不进提交。

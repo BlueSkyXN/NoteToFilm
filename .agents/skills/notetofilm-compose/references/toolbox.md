@@ -25,7 +25,7 @@ ffmpeg -i a.mp4 -i b.mp4 -i c.mp4 -i d.mp4 -filter_complex \
   [a][b][c][d]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[v]" -map "[v]" -an -c:v libx264 -pix_fmt yuv420p grid.mp4
 ```
 
-导入后在合成清单里用 `audio_policy: "native"` 保留这路声音，或用 `mix` 叠加旁白。每路先用 `ntf sheet` 看原片、定好采用区间（`-ss`、`-t` 截取），再做布局。需要标签、箭头或逐步显露时，把布局视频作为 `ntf motion` 的视频层，再叠 draw 图层，声音在合成时按上面的方式取原片。
+导入后在合成清单里用 `audio_policy: "native"` 保留这路声音，或用 `mix` 叠加旁白。按各路原片的动作确定采用区间（`-ss`、`-t` 截取），保留原声的那一路还要核对声音起止。需要标签、箭头或逐步显露时，把布局视频作为 `ntf motion` 的视频层，再叠 draw 图层，声音在合成时按上面的方式取原片。
 
 ## 素材加工
 
@@ -39,7 +39,7 @@ ffmpeg -i green.mp4 -i bg.mp4 -filter_complex "[0:v]colorkey=0x00FF00:0.3:0.1[k]
 
 ### 局部去字
 
-生成视频里的端口编号、条码或伪文字，在固定镜头中可以只模糊那一块。先用 `ntf sheet` 和放大的关键帧确定区域与时段，`crop` 的宽、高、x、y 与 `overlay` 的位置相同，`enable` 限定时段：
+生成视频里的端口编号、条码或伪文字，在固定镜头中可以只模糊那一块。在原片中定位起止时刻，按清晰的关键帧确定区域。`crop` 的宽、高、x、y 与 `overlay` 的位置相同，`enable` 限定时段：
 
 ```bash
 ffmpeg -i clip.mp4 -filter_complex \
