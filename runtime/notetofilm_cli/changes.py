@@ -6,7 +6,7 @@ from fractions import Fraction
 import math
 
 from .errors import NTFError
-from .review_frames import video_frames, video_times
+from .review_frames import video_clock, video_frames
 
 DEFAULT_FPS = 6
 MAX_SAMPLES = 18_000
@@ -20,13 +20,13 @@ SQUARE = [i * i for i in range(256)]
 class ReviewWindow:
     """时间相对首个显示帧。窗口左闭右开，开头可落在已有帧的显示期内。"""
 
-    def __init__(self, source, info, start=None, end=None):
+    def __init__(self, source, info, start=None, end=None, *, strict=False):
         if info['kind'] != 'video':
             raise NTFError('review_parameters', '变化分析和事件取帧需要视频文件。')
         if any(not math.isfinite(v) or isinstance(v, bool) for v in (start, end) if v is not None):
             raise NTFError('review_parameters', '查看窗口须使用有限的秒数。')
         self.source, self.info = source, info
-        self.times, self.duration = video_times(source, info, until=end)
+        self.times, self.duration, self.origin = video_clock(source, info, until=end, strict=strict)
         self.start = Fraction(str(start)) if start is not None else Fraction(0)
         self.end = min(self.duration, Fraction(str(end))) if end is not None else self.duration
         if not 0 <= self.start < self.end:
@@ -171,10 +171,11 @@ def ranked_changes(pairs, limit, *, local=False):
     return [p for _, p in sorted(ranked, key=lambda item: (item[0], -score(item[1])))]
 
 
-def change_report(source, info, *, fps=None, start=None, end=None, timeline=None):
+def change_report(source, info, *, fps=None, start=None, end=None, timeline=None, window=None):
     from .io import read_json
     from .preview import _timeline
-    window = ReviewWindow(source, info, start, end)
+    if window is None:
+        window = ReviewWindow(source, info, start, end)
     scenes = _timeline(read_json(timeline), info['duration_seconds'], info.get('fps') or 30) if timeline else {}
     report, pairs = scan_changes(window, DEFAULT_FPS if fps is None else fps, scenes)
     report['items'] = sorted(ranked_changes(pairs, 100)[:100], key=lambda p: p['after_frame'])

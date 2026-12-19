@@ -176,6 +176,19 @@ def parser():
     timing.add_argument("--preserve-planned", action="store_true")
     timing.add_argument("--apply", action="store_true", help="Write measured durations and windows to the storyboard; re-plan afterwards")
     timing.add_argument("--js", help="项目内的 .js 文件：导出镜头窗口与逐词时间，供代码动画页面使用（需要先 --apply）")
+    clip = commands.add_parser("clip", help="按原片时间截取 MP4，或只导出区间声音")
+    clip.add_argument("--start", required=True, type=float, help="含起点，秒")
+    clip.add_argument("--end", required=True, type=float, help="不含终点，秒")
+    clip.add_argument("--audio-only", action="store_true", help="只导出所选音轨，输出 .wav 或 .m4a")
+    proxy = commands.add_parser("proxy", help="导出保留原片时间的低分辨率审片 MP4")
+    for command in (clip, proxy):
+        command.add_argument("file", help="本机原片路径")
+        command.add_argument("--output", required=True, help="新文件路径，时间映射另存到同名文件加 .json")
+        command.add_argument("--width", type=int, default=960 if command is proxy else None,
+                             help="画面最大宽度，取偶数。proxy 默认 960，clip 默认沿用原宽")
+        sound = command.add_mutually_exclusive_group()
+        sound.add_argument("--audio-stream", type=int, help="原片流索引，见 inspect 的 audio_streams[].index，默认首条音轨")
+        sound.add_argument("--no-audio", action="store_true", help="仅导出画面")
     inspect = commands.add_parser("inspect", help="检查媒体规格、解码和声音，定位停顿与画面变化")
     inspect.add_argument("file")
     inspect.add_argument("--decode", action="store_true", help="严格解码首条画面和首条音轨，报告解码错误")
@@ -199,14 +212,15 @@ def parser():
     inspect.add_argument('--loudness-tolerance', type=float, default=1)
     inspect.add_argument('--scan', action='store_true', help='标出冻结、低运动、黑场和静音区间，统计剪点与镜长，供定位查看')
     inspect.add_argument('--changes', action='store_true', help='找画面变化，列出前后帧时间和局部裁区（需要 render）')
+    inspect.add_argument('--anomalies', action='store_true', help='逐帧定位闪帧、短暂回退、重复画面、亮度突变和音轨中断（需要 render）')
     inspect.add_argument('--fps', type=float, help='仅用于 --changes，默认每秒扫描 6 帧')
-    inspect.add_argument('--start', type=float, help='仅限制 --changes 的起点（秒）')
-    inspect.add_argument('--end', type=float, help='仅限制 --changes 的终点（秒，不含）')
+    inspect.add_argument('--start', type=float, help='--changes 和 --anomalies 的起点（秒）')
+    inspect.add_argument('--end', type=float, help='--changes 和 --anomalies 的终点（秒，不含）')
     inspect.add_argument('--freeze-seconds', type=float, default=1.0)
     inspect.add_argument('--silence-seconds', type=float, default=.5)
     inspect.add_argument('--low-motion-seconds', type=float, default=1.5, help='低运动区间的最短秒数，默认 1.5；安静的观察片可放宽')
     inspect.add_argument('--low-motion-level', type=float, default=1.2, help='低运动阈值（缩小灰度画面的平均帧差，0–255），默认 1.2')
-    inspect.add_argument('--timeline', help='合成时间表，供 --scan 和 --changes 标注镜头 ID')
+    inspect.add_argument('--timeline', help='合成时间表，供 --scan、--changes 和 --anomalies 标注镜头 ID')
     inspect.add_argument('--hold', action='append', dest='holds', metavar='START-END',
                          help='有意停留的区间（秒），落在其中的冻结和低运动区间标为 intended；可重复，与 --scan 一起用')
     inspect.add_argument('--drop', action='append', type=float, dest='drops', metavar='SECONDS',
@@ -327,6 +341,12 @@ def dispatch(args):
         with connection_environment(load_config(args.config), args.connections_file) as config:
             routes = [{**row, **connection_status(config, row["id"])} for row in list_routes(config)]
             return {"routes": routes, "env_files": list(LOADED_ENV_FILES)}
+    if args.command in ("clip", "proxy"):
+        from .review_media import export_media
+        return export_media(args.file, args.output, proxy=args.command == "proxy", width=args.width,
+                            start=getattr(args, "start", None), end=getattr(args, "end", None),
+                            audio_only=getattr(args, "audio_only", False),
+                            audio_stream=args.audio_stream, no_audio=args.no_audio)
     if args.command == "inspect":
         from .inspection import inspect_media
         return inspect_media(args.file, decode=args.decode, all_streams=args.all_streams, output=args.output, frames=args.frames,
@@ -337,7 +357,7 @@ def dispatch(args):
                              audio_check=args.audio_check, min_mean_dbfs=args.min_mean_dbfs, max_peak_dbfs=args.max_peak_dbfs,
                              expected_loudness_lufs=args.expect_loudness_lufs, loudness_tolerance=args.loudness_tolerance,
                              scan=args.scan, freeze_seconds=args.freeze_seconds, silence_seconds=args.silence_seconds,
-                             changes=args.changes, change_fps=args.fps, start=args.start, end=args.end,
+                             changes=args.changes, anomalies=args.anomalies, change_fps=args.fps, start=args.start, end=args.end,
                              timeline=args.timeline, holds=args.holds, drops=args.drops, beat_seconds=args.beat_seconds,
                              low_motion_seconds=args.low_motion_seconds, low_motion_level=args.low_motion_level)
     if args.command == 'compare':

@@ -313,7 +313,7 @@ def inspect_media(source, *, decode=False, all_streams=False, output=None, frame
                   expected_loudness_lufs=None, loudness_tolerance=1,
                   scan=False, freeze_seconds=1.0, silence_seconds=.5, timeline=None, holds=None,
                   low_motion_seconds=1.5, low_motion_level=1.2,
-                  drops=None, beat_seconds=.5, changes=False, change_fps=None, start=None, end=None):
+                  drops=None, beat_seconds=.5, changes=False, anomalies=False, change_fps=None, start=None, end=None):
     source = Path(source).expanduser().resolve()
     if frames < 1 or frames > 30 or max_width < 16 or max_width > 4096 or not 1<=jpeg_quality<=95:
         raise NTFError('inspect_parameters', 'Use 1–30 frames, width 16–4096, and JPEG quality 1–95.')
@@ -335,15 +335,25 @@ def inspect_media(source, *, decode=False, all_streams=False, output=None, frame
         raise NTFError('inspect_parameters', '--drop 与 --beat-seconds 须为正的秒数。')
     if holds and not scan:
         raise NTFError('inspect_parameters', '--hold 与 --scan 一起使用。')
-    if not changes and any(value is not None for value in (change_fps, start, end)):
-        raise NTFError('inspect_parameters', 'inspect 的 --fps、--start、--end 需与 --changes 一起使用。')
+    if not changes and change_fps is not None:
+        raise NTFError('inspect_parameters', '--fps 仅供 --changes 取样，--anomalies 按原片显示帧检查。')
+    if not (changes or anomalies) and (start is not None or end is not None):
+        raise NTFError('inspect_parameters', '--start 和 --end 需与 --changes 或 --anomalies 一起使用。')
+    window = None
+    if anomalies:
+        from .changes import ReviewWindow
+        window = ReviewWindow(source, info, start, end, strict=True)
+        info['duration_seconds'] = float(window.duration)
     if at_seconds and (info['kind']!='video' or any(not math.isfinite(t) or t<0 or t>=info.get('duration_seconds',0) for t in at_seconds)):
         raise NTFError('inspect_parameters', 'Requested frame times must lie inside a measurable video.')
     result = {'media':info, 'full_decode':'not_requested', 'previews':[]}
     result['audio_streams'] = audio_streams
+    if anomalies:
+        from .anomalies import anomaly_report
+        result['anomalies'] = anomaly_report(window, selected, timeline=timeline)
     if changes:
         from .changes import change_report
-        result['changes'] = change_report(source, info, fps=change_fps, start=start, end=end, timeline=timeline)
+        result['changes'] = change_report(source, info, fps=change_fps, start=start, end=end, timeline=timeline, window=window)
     checks = []
     def check(name, passed, wanted, actual, **scope):
         checks.append({'name': name, 'passed': bool(passed), 'expected': wanted, 'actual': actual, **scope})
@@ -420,7 +430,8 @@ def inspect_media(source, *, decode=False, all_streams=False, output=None, frame
         target=output/f'frame_{i:02d}.jpg'
         args=['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-y']
         if t is not None:args += ['-ss',str(round(t,6))]
-        args += ['-i',str(source),'-frames:v','1','-vf',f"scale='min(iw,{max_width})':-2",'-q:v',str(quality),str(target)]
+        args += ['-i',str(source),'-frames:v','1','-vf',f"scale='min(iw,{max_width})':-2",
+                 '-pix_fmt', 'yuvj420p', '-q:v',str(quality),str(target)]
         run_media_command(args)
         result['previews'].append({'path':str(target),'requested_time_seconds':t})
     if write_report:
