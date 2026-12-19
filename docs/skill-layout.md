@@ -110,6 +110,8 @@ NoteToFilm/
 ├── scripts/build_binary.py       # 构建 dist/ntf
 └── runtime/notetofilm_cli/      # ntf 执行代码
     ├── config.py                 # 路由解析与连接来源（环境变量、.env、Codex 配置）
+    ├── review_media.py          # 按原片时间导出短片、声音和整片代理
+    ├── anomalies.py             # 逐帧定位短暂变化和音轨中断
     ├── project_check.py         # 只读检查工程、素材与合成清单
     ├── trace.py                 # 从历史合成定位镜头与输入
     ├── inspection.py             # inspect 媒体探测与 --scan

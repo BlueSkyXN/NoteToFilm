@@ -36,7 +36,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
                      ▼
   film.compose / ntf compose ──▶ renders/：MP4、时间表、字幕
                      │
-  ntf sheet / compare / inspect --scan --changes / preview / serve   审片
+  ntf inspect / clip / proxy / sheet / compare / preview / serve   审片
                      │
           ntf normalize   交付前校准响度（仅单音轨成片）
 ```
@@ -44,6 +44,10 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 `ntf normalize` 只保留第一条视频和第一条音轨，其他音轨和内封字幕不会进入输出。双音轨或内封字幕的成片，在合成清单中设置 `output.audio_loudness_lufs`，由合成阶段处理响度。
 
 不走整套流程也可以：`ntf generate`（单次生图或生视频）、`ntf audio`（单段配音）、`ntf motion`（参数化动效）、`ntf web-render`（网页动画）、`ntf score`（代码合成的配乐与音效）各自登记素材，再用显式合成清单交给 `ntf compose`。使用正式分镜驱动计划时，改稿后重新 `ntf plan`。自写工程用实际脚本和清单接续，交付时保留与最终文件对应的来源和时间。
+
+### 独立审片
+
+`inspect --anomalies` 用视频的显示时间定位画面变化和声音中断。`clip` 和 `proxy` 沿用同一时间基准，导出后再从文件读回帧时间，与原片逐帧核对。媒体和对应的 JSON 映射保存在指定位置，不登记为工程素材，也不改变采用关系。正式合成继续引用原素材。
 
 ## 项目里有什么
 

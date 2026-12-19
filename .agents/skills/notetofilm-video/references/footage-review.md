@@ -2,6 +2,8 @@
 
 保留模型原片，以素材 ID 和原片时间范围记录采用段。请求时长、实测文件时长、最终使用时长分别保存；返回整条文件不等于整条都值得采用。
 
+长素材可以先用 `ntf proxy FILE --width 960 --output review/proxy.mp4` 找动作位置。挑选手势、接触点或反应时，可用 `ntf clip FILE --start 2 --end 5 --output review/action.mp4` 保留前后动作。若怀疑有单帧变形，用 `ntf inspect FILE --anomalies` 定位后核对原帧。采用区间按短片的本地秒数加 `action.mp4.json` 里的 `source_start_seconds` 换算，合成时引用原素材。
+
 按要选的内容决定看哪一段、需要多细。能直接读取原片且使用范围允许时，可在客户端查看动作，涉及说话、撞击或音乐配合时一并听对应音轨。只限本机时用本地方法。核对媒体规格和完整解码可用 `ntf inspect FILE --decode`。
 
 - **比外观**　把同一动作阶段的画面并排。起势时间不同的两条可用 `ntf compare a.mp4@2 b.mp4@3.2 --output DIR`。对比图只包含所选时刻的画面。

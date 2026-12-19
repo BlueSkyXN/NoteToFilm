@@ -4,6 +4,14 @@
 - **核对已知意图**。按[命令说明](../commands.md)中 `sheet --events` 的示例，从分镜、脚本或备稿取容易漏看的动作，换算到最终 MP4 的时间。`ntf sheet FILM --events work/review-events.json --output DIR` 也可加 `--adaptive`。即使没有变化也按编号核对预期，例如绿灯是否亮起、旧红灯是否熄灭。给定 `crop` 时看全景和三个局部时点（目标时刻与前后各 0.25 秒，超出范围取边界）。`expected` 供审片者对照，工具只负责取图。
 - **查短暂状态**。题签可选淡入结束、淡出开始之间的时点，核对文字是否完整、是否留足阅读时间。若两个镜头意外同刻起跳或文字尚未出现就切走，先查时间表和锚点。
 
+## 从提示回到原片
+
+已知要核对一次接触动作时，可直接看相应区间。只知道“好像闪了一下”时，可用 `ntf inspect FILM --anomalies --start 12 --end 16` 在原片上按实际显示帧查找。查看 `anomalies.items` 的 `kind`、起止秒数和 `regions`。缩图可能看不清小字。剪到亮场、图形弹回或原声停顿都可能符合设计。
+
+按 `review_start_seconds` 和 `review_end_seconds` 截取带上下文的短片。例如 `ntf clip FILM --start 12.5 --end 13.6 --output review/action.mp4`。短片里第 0.5 秒的问题，对应原片第 13 秒。偏移量取自 `review/action.mp4.json` 的 `source_start_seconds`。换算后再用原片和对应时间表追溯。
+
+多音轨时，`--anomalies --all-streams` 可逐轨查短暂断音。复听指定轨用 `ntf clip FILM --start 12.5 --end 13.6 --audio-only --audio-stream 2 --output review/sound.wav`，把 2 换成提示里的 `stream_index`。截片会按画面时钟补足缺音区间，确认原片音轨的实际边界要查原片。
+
 ## 取样不足时怎样补查
 
 - **没采到那一瞬**　`sheet --adaptive` 和 `inspect --changes` 默认每秒扫描 6 次。缩短到可疑时段，提高 `--fps`，例如 `ntf inspect FILM --changes --start 12 --end 13 --fps 30`。`sheet` 和变化扫描最高 30 fps。要排除单帧问题，核对目标区间的每一帧。对高帧率或可变帧率素材，可在本地按原始显示顺序逐帧解码。
