@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.11.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.12.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -165,6 +165,8 @@ ntf routes --config /path/to/routes.json
 | `state.json` | 已执行尝试、素材、采用关系和状态 |
 | `assets/` | 实际取得的图像、视频与音频 |
 | `renders/` | 各版成片、清单和时间表 |
+
+接手工程时，可用 `ntf check PROJECT` 只读核对素材、采用关系和登记文件。检查一份剪辑清单时加 `--manifest FILE`，查看 `issues` 中的文件、字段和修正建议。需要保存时间表时再用 `compose --plan-only`。交付多音轨成片时，用 `ntf inspect FINAL_FILE --decode --all-streams` 检查各路音视频能否解码。各音轨都有声音要求时再加 `--audio-check`，详见[检查说明](shared/commands.md)。
 
 接手旧片时，先用 `ntf trace PROJECT` 核对合成版本。用 `ntf trace PROJECT --render ID` 看镜头表，加 `--at 12.4` 或 `--scene s03` 追到该版采用的画面、声音和字幕。秒数和镜头 ID 按实片替换。另行剪辑或混音的版本请保留最终时间表和[修改入口](.agents/skills/notetofilm-workflow/references/revision.md)。
 
