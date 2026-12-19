@@ -19,6 +19,8 @@ description: "从材料制作完整视频，或跨阶段修改、继续已有视
 
 需要运行 CLI 时，首次使用或切换环境后核对[本机入口](references/runtime.md)。同一环境、版本已确认的公共说明可复用，操作时只查[命令](references/commands.md)和[项目格式](references/project-format.md)里的相关部分。按客户端或安装器提供的位置找技能。
 
+接手工程需要先核对文件和引用时，用 `ntf check PROJECT` 只读检查。先看 `issues` 中的缺失文件、摘要变化和失效引用。`pending` 列出还在等素材的采用位。
+
 接着跑任务用 `ntf status PROJECT` 看当前依赖。按成片返修用 `ntf trace PROJECT` 查历史版本，再按[版本与修改入口](references/revision.md)找到当时的时间表、素材与可编辑源。需要新项目时用 `ntf init PROJECT --title TITLE`。
 
 - **分镜驱动**。用 `ntf storyboard` 保存正式分镜，再 `ntf plan PROJECT`，按 `ntf ready PROJECT` 和 `ntf run` 执行动作。由旁白定片长时可先 `ntf run PROJECT --kind audio`，再 `ntf timing PROJECT --apply` 并重新计划。

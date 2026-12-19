@@ -68,6 +68,10 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 - **采用位（selection slot）**：如 `s03.image`、`web.s02`，指向当前采用的一个或多个素材。合成清单引用采用位，换素材只改采用关系。
 - **合成记录（render）** 包括预排和编码完成的版本。`rendered` 标明是否编码，采用哪一版由交付记录确定。
 
+### 只读检查与预排
+
+`ntf check PROJECT` 读取工程记录，核对素材摘要和引用。传入 `--manifest FILE` 时，检查和合成共用媒体探测与时间表计算。检查只在内存中计算。需要留下输入快照和时间表时，用 `compose --plan-only` 创建预排版本。查看可执行动作时，`status` 和 `ready` 会刷新动作状态。
+
 ### 从成片回到工程
 
 `ntf trace PROJECT` 只读列出版本。指定 `--render ID` 看镜头窗口，加 `--at SECONDS` 或 `--scene SCENE` 展开当时的输入。时间按该版 `timeline.json`，素材按同目录 `inputs.json` 中已解析的清单。即使项目搬家或后来换过采用位，也能用当时的项目相对路径找文件。若快照缺失，只列镜头窗口。

@@ -77,6 +77,9 @@ def parser():
         command.add_argument("project")
         if name == "status":
             command.add_argument("--usage", action="store_true", help="按路由、模型和媒体类型查看提交状态、登记素材和成片直接引用量")
+    check = commands.add_parser("check", help="只读核对工程结构、素材摘要与引用，可同时检查合成清单")
+    check.add_argument("project")
+    check.add_argument("--manifest", help="按合成规则检查指定清单和时间安排，不登记预排")
     trace = commands.add_parser("trace", help="只读查看合成版本、镜头时间和采用的源文件")
     trace.add_argument("project")
     trace.add_argument("--render", help="指定合成记录 ID，省略时列出所有版本")
@@ -175,7 +178,9 @@ def parser():
     timing.add_argument("--js", help="项目内的 .js 文件：导出镜头窗口与逐词时间，供代码动画页面使用（需要先 --apply）")
     inspect = commands.add_parser("inspect", help="检查媒体规格、解码和声音，定位停顿与画面变化")
     inspect.add_argument("file")
-    inspect.add_argument("--decode", action="store_true")
+    inspect.add_argument("--decode", action="store_true", help="严格解码首条画面和首条音轨，报告解码错误")
+    inspect.add_argument("--all-streams", action="store_true",
+                         help="将解码扩展到全部音视频流，逐轨检查电平、响度和静音区间")
     inspect.add_argument("--output")
     inspect.add_argument("--frames", type=int, default=3)
     inspect.add_argument("--at-seconds", action="append", type=float)
@@ -324,7 +329,7 @@ def dispatch(args):
             return {"routes": routes, "env_files": list(LOADED_ENV_FILES)}
     if args.command == "inspect":
         from .inspection import inspect_media
-        return inspect_media(args.file, decode=args.decode, output=args.output, frames=args.frames,
+        return inspect_media(args.file, decode=args.decode, all_streams=args.all_streams, output=args.output, frames=args.frames,
                              max_width=args.max_width, jpeg_quality=args.jpeg_quality, at_seconds=args.at_seconds,
                              expected_width=args.expect_width, expected_height=args.expect_height, expected_fps=args.expect_fps,
                              expected_duration=args.expect_duration, duration_tolerance=args.duration_tolerance,
@@ -401,6 +406,9 @@ def dispatch(args):
         if checks:
             result['verification'] = {'passed':all(c['passed'] for c in checks),'checks':checks}
         return result
+    if args.command == "check":
+        from .project_check import check_project
+        return check_project(args.project, manifest=args.manifest)
     project = Project(args.project)
     if args.command == "trace":
         from .trace import trace_project

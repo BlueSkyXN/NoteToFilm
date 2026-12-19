@@ -23,7 +23,7 @@ def validate_plan(plan):
         aid = check_id(action.get("id"), "action ID")
         if aid in actions:
             raise NTFError("duplicate_action", f"Duplicate action: {aid}")
-        if action.get("kind") not in KINDS:
+        if not isinstance(action.get("kind"), str) or action["kind"] not in KINDS:
             raise NTFError("action_kind", f"Unsupported action kind for {aid}.")
         if not isinstance(action.get("request", {}), dict):
             raise NTFError("plan_format", f"{aid}.request must be an object.")

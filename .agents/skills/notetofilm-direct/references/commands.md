@@ -2,7 +2,7 @@
 
 先按操作查表。要查细节，按命令名定位下方小节或运行 `ntf <命令> --help`。首次使用或环境变化时按 `runtime.md` 确认 `ntf` 入口。同一环境和版本可复用已核实的信息。示例中的路径、时间、裁区和预算按实际任务替换。省略参数时按命令默认值或项目设置执行，具体范围以当前版本为准。
 
-命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
+命令成功时向 stdout 输出 JSON。`check`、`inspect`、`install-info` 完成检查且 `verification.passed` 为 `false` 时，报告仍在 stdout，退出码为 2。命令无法完成时，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
 
 公司调用失败时读取 `details.diagnostic`：`category` 是错误类别，`submission_outcome` 表示提交结果是否确定，`request_id` 用于关联网关记录，`next_action` 给出处理方向。`reported_layer` 仅记录响应声明的层级；404 不能直接推定模型不支持。生成结果为 unknown 时先核查任务或用量，已有任务 ID 时继续原任务。
 
@@ -19,6 +19,7 @@
 | 估算旁白或应用实测片长 | `ntf timing PROJECT --mode estimate` / `ntf timing PROJECT --apply --min-seconds 4 --max-seconds 15 --preserve-planned` |
 | 给代码动画页面导出镜头窗口与逐词时间 | `ntf timing PROJECT --apply --js animation/film/film-timing.js` |
 | 看当前可执行项 | `ntf ready PROJECT` |
+| 只读核对工程，可附带合成清单 | `ntf check PROJECT [--manifest FILE]` |
 | 看进展与输入变化 | `ntf status PROJECT` |
 | 列出合成版本和预排记录 | `ntf trace PROJECT` |
 | 查一版的镜头及输入快照位置 | `ntf trace PROJECT --render ID` |
@@ -30,11 +31,12 @@
 | 单独生成媒体 | `ntf generate PROJECT --request FILE --config FILE` |
 | 单独配音 | `ntf audio PROJECT --text TEXT --voice zh-CN-XiaoxiaoNeural` |
 | 按明确清单合成 | `ntf compose PROJECT --manifest FILE` |
-| 只计算合成方案 | `ntf compose PROJECT --manifest FILE --plan-only` |
+| 保存预排记录和时间表，跳过编码 | `ntf compose PROJECT --manifest FILE --plan-only` |
 | 合成并另存旁白轨与每层背景声 | `ntf compose PROJECT --manifest FILE --stems` |
 | 制作参数化动效素材 | `ntf motion PROJECT --manifest FILE [--scene ID]` |
 | 动效预检与压缩预览 | `ntf motion PROJECT --manifest FILE --plan-only` / `--preview-only --preview-time SECONDS` |
-| 探测媒体、完整解码与JPEG抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
+| 解码全部音视频流并逐轨验收声音 | `ntf inspect FILE --decode --all-streams --audio-check` |
+| 探测媒体、解码首条画面和音轨并抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
 | 标出冻结、低运动、黑场和静音区间，统计剪点与镜长 | `ntf inspect FILE --scan [--timeline TIMELINE] [--hold 16.5-20] [--low-motion-seconds 1.5]` |
 | 看声音：频段平衡、重拍前的呼吸、波形与频谱图 | `ntf inspect FILE --audio-check [--drop 15 --beat-seconds 0.5] --output DIR` |
 | 按时间看视频的联系表 | `ntf sheet FILE --output DIR [--timeline TIMELINE] [--fps 2]` |
@@ -95,6 +97,14 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
 
+## 只读核对工程 · check
+
+`ntf check PROJECT` 检查项目文件结构、已有分镜、工作流依赖和设置变更，逐个核对登记素材的文件与 SHA-256、采用位和动作引用，检查已登记合成的时间表、视频和字幕路径。大工程的耗时与素材总量有关。检查不刷新状态、不登记合成、不执行生成动作。计划中尚待生成的采用位列入 `pending`，完成进度另看 `status`。
+
+`ntf check PROJECT --manifest FILE` 另按 `compose` 的规则解析显式清单、探测本机媒体并计算镜头、转场、字幕和背景声窗口。清单路径相对当前工作目录，里面的媒体路径相对工程。通过时 `manifest` 列出镜头数量和预计总时长。要保存预排，请用 `compose --manifest FILE --plan-only`。字体、实际编码和成片解码需另行验证。
+
+从 `issues` 读取 `file`、`path`、`severity`、`code`、`message`、`details`。先修正错误再复查，引用或时间计算受阻时，依赖它的后续检查可能尚未执行。`summary` 汇总错误和提醒。有错误时退出码为 2，仅有提醒时为 0。例如 `output.widht` 会提示改为 `width`。同轨字幕重叠会给出 `subtitle_overlap` 提醒和秒数，转场导致两镜旁白字幕冲突仍会报错。旧版缺少输入快照时可继续按时间表追溯。
+
 ## 追溯已有合成 · trace
 
 `trace` 只读历史记录。先核对 `rendered`、`video.path` 和 `video.exists`，明确该版 ID。预排有时间表但没有编码视频。另行后期的最终文件需要自己的对应表。
@@ -124,6 +134,12 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 `normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
 
 ## 媒体与声音检查 · inspect
+
+`inspect FILE` 的 `audio_streams` 按文件顺序列出音轨的流索引、编码、声道数、采样率、时长和默认标记。流本身未声明时长时该项为 null。首条音轨可能与播放器默认选择不同。
+
+- `--decode` 严格解码首条画面和首条音轨。加 `--all-streams` 覆盖全部音视频流，排除封面、字幕和数据流。`decode_stream_indices` 给出选中的文件流索引。解码报错或所选流没有输出时，查看 `full_decode` 和 `decode_error.details.stderr`。
+- `--all-streams` 扩大已请求检查的范围。配 `--scan` 时在各音轨的 `silence` 中列出静音区间，配 `--audio-check` 或 `--expect-loudness-lufs` 时分别测量电平与响度，同一组阈值用于每条音轨。按 `verification.checks[].stream_index` 找到未达到要求的轨道。允许个别音轨静音时，先用 `--scan` 定位。
+- 顶层电平、响度、静音区间及频段、重拍分析、波形和频谱图对应首条音轨。画面扫描、变化分析仍看首条画面。
 
 `inspect --expect-width W --expect-height H --expect-fps FPS --expect-duration SECONDS --duration-tolerance .1 --expect-audio yes`核对实际规格；`--audio-check`测量音量和响度。`--min-mean-dbfs`、`--max-peak-dbfs`控制静音和样本峰值判定，`--expect-loudness-lufs`及`--loudness-tolerance`控制整体响度判定。返回verification.checks；任何指定检查失败时退出码为2。无验收参数时只探测，不声明质量通过。
 

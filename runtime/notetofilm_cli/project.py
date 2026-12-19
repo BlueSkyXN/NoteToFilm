@@ -42,6 +42,30 @@ def init_project(root, title="Untitled film"):
     return Project(root)
 
 
+def validate_storyboard(value):
+    if isinstance(value, list):
+        value = {"schema_version": 1, "scenes": value}
+    if not isinstance(value, dict) or value.get("schema_version", 1) != 1:
+        raise NTFError("storyboard_format", "Storyboard must be an object with schema_version 1 and scenes.")
+    scenes = value.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise NTFError("storyboard_format", "Storyboard requires a non-empty scenes array.")
+    seen = set()
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            raise NTFError("storyboard_format", "Each scene must be an object.")
+        sid = check_id(scene.get("id"), "scene ID")
+        if sid in seen:
+            raise NTFError("duplicate_scene", f"Duplicate scene ID: {sid}")
+        seen.add(sid)
+        for field in ("narration", "visual_prompt", "video_prompt"):
+            if field in scene and not isinstance(scene[field], str):
+                raise NTFError("storyboard_format", f"{sid}.{field} must be text.")
+        if scene.get("audio_policy", "edge_tts") not in ("edge_tts", "native", "mix", "silent"):
+            raise NTFError("audio_policy", f"Unknown sound policy for {sid}.")
+    return value
+
+
 class Project:
     def __init__(self, root):
         self.root = Path(root).resolve()
@@ -78,32 +102,13 @@ class Project:
         return inside(self.root, value)
 
     def put_storyboard(self, value):
-        if isinstance(value, list):
-            value = {"schema_version": 1, "scenes": value}
-        if not isinstance(value, dict) or value.get("schema_version", 1) != 1:
-            raise NTFError("storyboard_format", "Storyboard must be an object with schema_version 1 and scenes.")
-        scenes = value.get("scenes")
-        if not isinstance(scenes, list) or not scenes:
-            raise NTFError("storyboard_format", "Storyboard requires a non-empty scenes array.")
-        seen = set()
-        for scene in scenes:
-            if not isinstance(scene, dict):
-                raise NTFError("storyboard_format", "Each scene must be an object.")
-            sid = check_id(scene.get("id"), "scene ID")
-            if sid in seen:
-                raise NTFError("duplicate_scene", f"Duplicate scene ID: {sid}")
-            seen.add(sid)
-            for field in ("narration", "visual_prompt", "video_prompt"):
-                if field in scene and not isinstance(scene[field], str):
-                    raise NTFError("storyboard_format", f"{sid}.{field} must be text.")
-            if scene.get("audio_policy", "edge_tts") not in ("edge_tts", "native", "mix", "silent"):
-                raise NTFError("audio_policy", f"Unknown sound policy for {sid}.")
+        value = validate_storyboard(value)
         value = copy.deepcopy(value)
         value["schema_version"] = 1
         with project_lock(self.root):
             atomic_json(self.root / "storyboard.json", value)
         self.write_storyboard_view(value)
-        return {"scene_count": len(scenes), "path": "storyboard.json"}
+        return {"scene_count": len(value["scenes"]), "path": "storyboard.json"}
 
     def write_storyboard_view(self, storyboard=None):
         storyboard = storyboard or self.storyboard

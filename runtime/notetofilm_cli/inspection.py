@@ -129,7 +129,7 @@ def _motion_pace(source, stream, duration, level=None, seconds=None):
     return runs, pace
 
 
-def scan_media(source, info, *, freeze_seconds=1.0, silence_seconds=.5, timeline=None, holds=None,
+def scan_media(source, info, *, audio_streams=None, freeze_seconds=1.0, silence_seconds=.5, timeline=None, holds=None,
                low_motion_seconds=1.5, low_motion_level=1.2):
     """Report frozen, black and silent intervals as places worth looking at; never a pass/fail verdict."""
     holds = _parse_holds(holds)
@@ -162,6 +162,14 @@ def scan_media(source, info, *, freeze_seconds=1.0, silence_seconds=.5, timeline
                   for a, b in re.findall(r'black_start:' + _NUMBER + r' black_end:' + _NUMBER, log)],
         'silence': _scan_audio_pauses(log, duration, input_args, audio_map, filters) if audio_map else None,
     }
+    # 额外音轨只跑静音检测，画面分析共享一次结果。
+    if audio_streams:
+        audio_streams[0]['silence'] = found['silence']
+        for track in audio_streams[1:]:
+            mapping = ['-map', f"0:{track['index']}"]
+            log = run_media_command(input_args + mapping + ['-vn', '-af', f'{_SCAN_AUDIO_FORMAT},{named_filters}',
+                                                            '-f', 'null', '-'], timeout=900).stderr
+            track['silence'] = _scan_audio_pauses(log, duration, input_args, mapping, filters)
     found['low_motion'], pace = _motion_pace(source, info.get('video_stream_index', 'V:0'), duration,
                                              low_motion_level, low_motion_seconds)
     for item in found['black']:
@@ -176,7 +184,7 @@ def scan_media(source, info, *, freeze_seconds=1.0, silence_seconds=.5, timeline
         from .io import read_json
         from .preview import _timeline
         windows = _timeline(read_json(timeline), duration, info.get('fps') or 30)
-        for items in found.values():
+        for items in [*found.values(), *(track['silence'] for track in (audio_streams or [])[1:])]:
             for item in items or []:
                 item['scene_ids'] = [sid for sid, (a, b) in windows.items()
                                      if a < item['end_seconds'] and b > item['start_seconds']]
@@ -203,7 +211,8 @@ def _audio_balance(source, info):
     for centre in _OCTAVES:
         if centre * 1.41 >= rate / 2:
             continue
-        done = run_media_command(['ffmpeg', '-hide_banner', '-nostdin', '-i', str(source), '-vn', '-af',
+        done = run_media_command(['ffmpeg', '-hide_banner', '-nostdin', '-i', str(source),
+                                  '-map', f"0:{info['audio_stream_index']}", '-vn', '-af',
                                   f'aformat=channel_layouts=mono,bandpass=f={centre:g}:width_type=o:width=1,volumedetect',
                                   '-f', 'null', '-'], timeout=600)
         found = re.search(r'mean_volume:\s*(-?(?:[0-9.]+|inf)) dB', done.stderr)
@@ -228,11 +237,11 @@ def _audio_balance(source, info):
     return {'octave_db_re_1k': rel, 'low_db_re_1k': round(low, 1), 'high_db_re_1k': round(high, 1), 'notes': notes}
 
 
-def _audio_drops(source, duration, drops, beat):
+def _audio_drops(source, duration, drops, beat, stream):
     """Breath before each hit: the last half-beat against the bar before it, and the hit against that bar."""
     from array import array
     rate = 8000
-    done = run_media_command(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', str(source), '-vn',
+    done = run_media_command(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', str(source), '-map', f'0:{stream}', '-vn',
                               '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'], timeout=600, text=False)
     samples = array('h')
     samples.frombytes((done.stdout or b'')[:len(done.stdout or b'') // 2 * 2])
@@ -259,7 +268,45 @@ def _audio_drops(source, duration, drops, beat):
     return report
 
 
-def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960, jpeg_quality=80,
+def _decode_error(source, indices):
+    # FFmpeg 默认可能记录错误后继续并以 0 退出。逐个映射选中的流，排除封面、字幕和数据流。
+    maps = [arg for index in indices for arg in ('-map', f'0:{index}')]
+    args = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-xerror',
+            '-abort_on', 'empty_output_stream', '-i', str(source), *maps, '-f', 'null', '-']
+    try:
+        done = run_media_command(args, timeout=600)
+    except NTFError as exc:
+        if exc.code != 'media_command_failed' or 'returncode' not in exc.details:
+            raise
+        details = exc.details
+    else:
+        if not done.stderr.strip():
+            return None
+        details = {'tool': 'ffmpeg', 'returncode': 0, 'stderr': done.stderr[-6000:]}
+    return NTFError('media_decode_failed', '解码未通过，请核对所选音视频流和 FFmpeg 报错。', details).as_dict()
+
+
+def _audio_measurements(source, index):
+    measured = run_media_command(
+        ['ffmpeg', '-hide_banner', '-nostdin', '-i', str(source), '-map', f'0:{index}', '-vn', '-af',
+         'volumedetect,loudnorm=I=-24:TP=-2:LRA=9:print_format=json', '-f', 'null', '-'], timeout=600)
+
+    def finite_level(value):
+        number = float(value)
+        return number if math.isfinite(number) else None
+
+    levels = {name: finite_level(value) for name, value in
+              re.findall(r'(mean_volume|max_volume):\s*(-?(?:[0-9.]+|inf)) dB', measured.stderr)}
+    block = re.search(r'\{\s*"input_i"[\s\S]*?\}', measured.stderr)
+    if not block or not {'mean_volume', 'max_volume'} <= levels.keys():
+        raise NTFError('audio_measurement_failed', '无法测量这条音轨的电平或响度。', {'stream_index': index})
+    loudness = json.loads(block.group())
+    return {'audio_levels_dbfs': levels,
+            'audio_loudness': {'integrated_lufs': finite_level(loudness['input_i']),
+                               'true_peak_db': finite_level(loudness['input_tp'])}}
+
+
+def inspect_media(source, *, decode=False, all_streams=False, output=None, frames=3, max_width=960, jpeg_quality=80,
                   at_seconds=None, write_report=True, expected_width=None, expected_height=None,
                   expected_fps=None, expected_duration=None, duration_tolerance=.1,
                   expect_audio=None, audio_check=False, min_mean_dbfs=-60, max_peak_dbfs=-.1,
@@ -270,7 +317,10 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
     source = Path(source).expanduser().resolve()
     if frames < 1 or frames > 30 or max_width < 16 or max_width > 4096 or not 1<=jpeg_quality<=95:
         raise NTFError('inspect_parameters', 'Use 1–30 frames, width 16–4096, and JPEG quality 1–95.')
-    info = probe(source)
+    info = probe(source, include_streams=True)
+    audio_streams = info.pop('audio_streams')
+    video_indices = info.pop('video_stream_indices')
+    selected = audio_streams if all_streams else audio_streams[:1]
     expected = [v for v in (expected_width, expected_height, expected_fps, expected_duration) if v is not None]
     if any(not math.isfinite(v) or v <= 0 for v in expected) or not math.isfinite(duration_tolerance) or duration_tolerance < 0:
         raise NTFError('inspect_parameters', 'Expected dimensions, fps and duration must be positive; tolerance must be finite and nonnegative.')
@@ -290,12 +340,13 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
     if at_seconds and (info['kind']!='video' or any(not math.isfinite(t) or t<0 or t>=info.get('duration_seconds',0) for t in at_seconds)):
         raise NTFError('inspect_parameters', 'Requested frame times must lie inside a measurable video.')
     result = {'media':info, 'full_decode':'not_requested', 'previews':[]}
+    result['audio_streams'] = audio_streams
     if changes:
         from .changes import change_report
         result['changes'] = change_report(source, info, fps=change_fps, start=start, end=end, timeline=timeline)
     checks = []
-    def check(name, passed, wanted, actual):
-        checks.append({'name':name,'passed':bool(passed),'expected':wanted,'actual':actual})
+    def check(name, passed, wanted, actual, **scope):
+        checks.append({'name': name, 'passed': bool(passed), 'expected': wanted, 'actual': actual, **scope})
     for name,wanted in (('width',expected_width),('height',expected_height)):
         if wanted is not None:
             check(name,info.get(name)==wanted,wanted,info.get(name))
@@ -307,43 +358,38 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
     if expect_audio is not None:
         check('has_audio',bool(info.get('has_audio'))==expect_audio,expect_audio,bool(info.get('has_audio')))
     if decode:
-        run_media_command(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-i',str(source),'-f','null','-'], timeout=600)
-        result['full_decode'] = 'passed'
-        check('full_decode',True,'passed','passed')
+        indices = (video_indices if all_streams else video_indices[:1]) + [t['index'] for t in selected]
+        result['decode_stream_indices'] = indices
+        error = _decode_error(source, indices)
+        result['full_decode'] = 'failed' if error else 'passed'
+        check('full_decode', not error, 'passed', result['full_decode'])
+        if error:
+            result['decode_error'] = error
     if audio_check or expected_loudness_lufs is not None:
-        check('audible_audio_present',bool(info.get('has_audio')),True,bool(info.get('has_audio')))
-        if info.get('has_audio'):
-            measured = run_media_command(['ffmpeg','-hide_banner','-nostdin','-i',str(source),'-vn','-af',
-                'volumedetect,loudnorm=I=-24:TP=-2:LRA=9:print_format=json','-f','null','-'], timeout=600)
-            levels = {}
-            for name,value in re.findall(r'(mean_volume|max_volume):\s*(-?(?:[0-9.]+|inf)) dB',measured.stderr):
-                number = float(value)
-                levels[name] = number if math.isfinite(number) else None
-            if not {'mean_volume','max_volume'} <= levels.keys():
-                raise NTFError('audio_measurement_failed','FFmpeg returned no usable audio level measurements.')
-            result['audio_levels_dbfs'] = levels
-            block = re.search(r'\{\s*"input_i"[\s\S]*?\}',measured.stderr)
-            if not block:
-                raise NTFError('audio_measurement_failed','FFmpeg returned no usable loudness measurement.')
-            loudness = json.loads(block.group())
-            def finite_level(value):
-                number = float(value)
-                return number if math.isfinite(number) else None
-            integrated = finite_level(loudness['input_i'])
-            result['audio_loudness'] = {'integrated_lufs':integrated,'true_peak_db':finite_level(loudness['input_tp'])}
+        check('audible_audio_present', bool(selected), True, bool(selected))
+        for track in selected:
+            index = track['index']
+            measurements = _audio_measurements(source, index)
+            track.update(measurements)
+            if track is selected[0]:
+                result.update(measurements)
+            levels = measurements['audio_levels_dbfs']
+            integrated = measurements['audio_loudness']['integrated_lufs']
             if expected_loudness_lufs is not None:
-                check('integrated_loudness_lufs',integrated is not None and abs(integrated-expected_loudness_lufs)<=loudness_tolerance,
-                      {'value':expected_loudness_lufs,'tolerance':loudness_tolerance},integrated)
-            check('mean_volume_dbfs',levels['mean_volume'] is not None and levels['mean_volume']>=min_mean_dbfs,
-                  {'minimum':min_mean_dbfs},levels['mean_volume'])
-            check('max_volume_dbfs',levels['max_volume'] is None or levels['max_volume']<=max_peak_dbfs,
-                  {'maximum':max_peak_dbfs},levels['max_volume'])
-            if audio_check:
-                result['audio_balance'] = _audio_balance(source, info)
-                if drops:
-                    result['audio_drops'] = _audio_drops(source, info.get('duration_seconds'), drops, beat_seconds)
+                check('integrated_loudness_lufs',
+                      integrated is not None and abs(integrated - expected_loudness_lufs) <= loudness_tolerance,
+                      {'value': expected_loudness_lufs, 'tolerance': loudness_tolerance}, integrated, stream_index=index)
+            check('mean_volume_dbfs', levels['mean_volume'] is not None and levels['mean_volume'] >= min_mean_dbfs,
+                  {'minimum': min_mean_dbfs}, levels['mean_volume'], stream_index=index)
+            check('max_volume_dbfs', levels['max_volume'] is None or levels['max_volume'] <= max_peak_dbfs,
+                  {'maximum': max_peak_dbfs}, levels['max_volume'], stream_index=index)
+        if audio_check and selected:
+            result['audio_balance'] = _audio_balance(source, info)
+            if drops:
+                result['audio_drops'] = _audio_drops(source, info.get('duration_seconds'), drops, beat_seconds,
+                                                     info['audio_stream_index'])
     if scan:
-        result['scan'] = scan_media(source, info, freeze_seconds=freeze_seconds,
+        result['scan'] = scan_media(source, info, audio_streams=selected, freeze_seconds=freeze_seconds,
                                     silence_seconds=silence_seconds, timeline=timeline, holds=holds,
                                     low_motion_seconds=low_motion_seconds, low_motion_level=low_motion_level)
     result['verification'] = {'passed':all(c['passed'] for c in checks) if checks else None,'checks':checks}
@@ -355,11 +401,11 @@ def inspect_media(source, *, decode=False, output=None, frames=3, max_width=960,
     if source.is_relative_to(output):
         raise NTFError('output_input_collision', 'Inspection output must not contain its source file.')
     output.mkdir(parents=True,exist_ok=True)
-    if audio_check and info.get('has_audio'):   # Agents cannot listen: the waveform and spectrum are the closest look
+    if audio_check and info.get('has_audio'):
         for name, graph in (('audio_wave.png', 'showwavespic=s=1600x320:split_channels=1'),
                             ('audio_spectrum.png', 'showspectrumpic=s=1600x520:legend=1:scale=log')):
             run_media_command(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', str(source), '-vn',
-                               '-lavfi', graph, '-frames:v', '1', str(output / name)], timeout=600)
+                               '-lavfi', f"[0:{info['audio_stream_index']}]{graph}", '-frames:v', '1', str(output / name)], timeout=600)
             result.setdefault('audio_images', []).append(str(output / name))
     times = []
     if info['kind']=='image':

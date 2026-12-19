@@ -2,6 +2,8 @@
 
 `ntf` 出错时向 stderr 输出 `{"error": {"code", "message", "details"}}`，退出码为 2。`ntf run` 执行的动作若失败、结果不明或中断，退出码同样为 2，详情在输出的 `executed` 中。先按 `code` 在下表查找；表中没有的错误码，读 `message` 和 `details`。
 
+`check` 和 `inspect` 退出码为 2 时也看 stdout。拿到检查报告时，先看 `verification`，再按工程的 `issues` 或媒体的 `decode_error`、`audio_streams` 定位。
+
 模型通道返回的错误另带 `details.diagnostic`，其中 `category`、`summary` 和 `next_action` 说明错误类别与建议，见文末[通道错误类别](#通道错误类别)。
 
 ## 安装与依赖
@@ -79,6 +81,8 @@
 | `missing_narration`、`missing_visual_prompt`、`missing_video_prompt` | `ntf plan` 发现镜头缺必要字段 | 补齐旁白或画面描述，或改用已有素材、静音／原声策略 |
 | `missing_input`、`unknown_asset` | 引用的素材或分镜字段不存在 | 用 `ntf status` 查看实际素材 ID 与镜头 ID |
 | `asset_modified` | 已登记的素材在磁盘上被改动 | 用 `ntf import` 登记新版本，不要直接覆盖文件 |
+| `missing_asset`、`missing_render_file` | 素材或该版合成文件缺失 | 按 `issues[].details.source` 找回原文件，核对项目相对路径后重跑 `check` |
+| `missing_snapshot` | 该版缺少输入快照 | 保留时间表，按需从备份恢复同一版的 `inputs.json` |
 | `empty_selection` | 采用时没有指定素材 | 用 `ntf select` 指定实际存在的素材 |
 | `selection_index` | `generate` 的 `select_index` 超出本次返回的候选数 | 改成有效序号，或之后用 `ntf select` 采用 |
 | `output_exists`、`output_input_collision` | 输出目录已存在，或会覆盖源文件 | 换一个新的输出目录 |
@@ -87,6 +91,9 @@
 
 | code | 原因 | 处理 |
 |---|---|---|
+| `unknown_field` | 输出字段疑似拼错 | 核对 `details.path` 和 `details.suggested`，如将 `widht` 改为 `width` |
+| `subtitle_invalid`、`subtitle_overlap` | 字幕格式错误或同轨重叠 | 格式错误按 `details.line` 修正时间行，重叠提醒按开始和结束秒数核对画面 |
+| `media_decode_failed` | 所选的音视频流无法完整解码 | 按 `decode_stream_indices` 和 `decode_error.details.stderr` 核对文件是否损坏或缺解码器，必要时重新导出 |
 | `compose_invalid`、`compose_unsupported` | 合成清单的字段或取值不对 | 按 `message` 中的字段名修正；清单写法见 compose Skill 的 `manifest.md` |
 | `narration_would_be_truncated` | 镜头时长短于实际旁白 | 加长镜头，或用 `ntf timing` 按实测旁白回填时长 |
 | `transition_too_long`、`transition_narration_overlap`、`transition_subtitle_overlap`、`transition_text_overlap` | 转场太长，或与旁白、字幕、配字重叠 | 缩短转场，或调整旁白开始时间与字幕时段 |
