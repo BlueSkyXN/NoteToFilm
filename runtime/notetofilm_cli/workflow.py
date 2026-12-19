@@ -222,44 +222,140 @@ def refresh(project: Project):
     plan = project.plan
     validate_plan(plan)
     with project.transaction() as state:
-        for action in plan["actions"]:
-            record = state["actions"].setdefault(action["id"], {"status": "pending", "attempts": [], "outputs": []})
-            record.pop("blocked_reason", None)
-            try:
-                request = action_request(project, action, state)
-                current = digest(request)
-                record["current_fingerprint"] = current
-                if record.get("status") == "complete" and record.get("fingerprint") != current:
-                    record["status"] = "inputs_changed"
-                if record.get("status") == "inputs_changed" and record.get("fingerprint") == current:
-                    record["status"] = "complete"
-                if record.get("status") == "complete":
-                    for aid in record.get("outputs", []):
-                        asset = state["assets"].get(aid)
-                        if asset is None or not project.path(asset["path"]).is_file():
-                            record["status"] = "missing_result"
-                            break
-                        if file_digest(project.path(asset["path"])) != asset["sha256"]:
-                            record["status"] = "missing_result"
-                            break
-                    if action["kind"] == "compose" and record.get("render"):
-                        render = state["renders"].get(record["render"], {})
-                        if not render.get("video_path") or not project.path(render["video_path"]).is_file():
-                            record["status"] = "missing_result"
-            except NTFError as exc:
-                record["blocked_reason"] = exc.as_dict()
-                if record.get("status") == "complete":
-                    record["status"] = "inputs_changed"
-        # A previously completed dependent cannot count as current while an input producer is stale.
-        changed = True
-        while changed:
-            changed = False
-            for action in plan["actions"]:
-                record = state["actions"][action["id"]]
-                if record.get("status") == "complete" and any(state["actions"].get(n, {}).get("status") != "complete" for n in action.get("needs", [])):
-                    record["status"] = "inputs_changed"
-                    changed = True
+        _evaluate_actions(project, plan, state)
     return status(project, refresh_first=False)
+
+
+def _evaluate_actions(project, plan, state):
+    """更新传入的状态副本。只有 refresh 在事务中写回。"""
+    for action in plan["actions"]:
+        record = state["actions"].setdefault(action["id"], {"status": "pending", "attempts": [], "outputs": []})
+        record.pop("blocked_reason", None)
+        try:
+            request = action_request(project, action, state)
+            current = digest(request)
+            record["current_fingerprint"] = current
+            if record.get("status") == "complete" and record.get("fingerprint") != current:
+                record["status"] = "inputs_changed"
+            if record.get("status") == "inputs_changed" and record.get("fingerprint") == current:
+                record["status"] = "complete"
+            if record.get("status") == "complete":
+                for aid in record.get("outputs", []):
+                    asset = state["assets"].get(aid)
+                    if asset is None or not project.path(asset["path"]).is_file():
+                        record["status"] = "missing_result"
+                        break
+                    if file_digest(project.path(asset["path"])) != asset["sha256"]:
+                        record["status"] = "missing_result"
+                        break
+                if action["kind"] == "compose" and record.get("render"):
+                    render = state["renders"].get(record["render"], {})
+                    path = render.get("video_path")
+                    if not path or not project.path(path).is_file():
+                        record["status"] = "missing_result"
+                    else:
+                        for name, expected in render.get("subtitle_sha256", {}).items():
+                            subtitle = project.path(name)
+                            if not subtitle.is_file():
+                                raise NTFError("missing_input", "请恢复该版引用的字幕，或更新合成清单。", {"path": name})
+                            if file_digest(subtitle) != expected:
+                                record["status"] = "inputs_changed"
+        except NTFError as exc:
+            record["blocked_reason"] = exc.as_dict()
+            if record.get("status") == "complete":
+                record["status"] = "inputs_changed"
+    # A previously completed dependent cannot count as current while an input producer is stale.
+    changed = True
+    while changed:
+        changed = False
+        for action in plan["actions"]:
+            record = state["actions"][action["id"]]
+            if record.get("status") == "complete" and any(state["actions"].get(n, {}).get("status") != "complete" for n in action.get("needs", [])):
+                record["status"] = "inputs_changed"
+                changed = True
+
+
+def impact_project(project, *, storyboard=False):
+    saved = project.plan
+    plan = make_plan(project) if storyboard else saved
+    actions = validate_plan(plan)
+    state = project.state
+    _evaluate_actions(project, plan, state)
+    stale = set() if storyboard else set(stale_actions(project))
+    decisions = {}
+
+    def evaluate(aid):
+        if aid in decisions:
+            return decisions[aid]
+        action = actions[aid]
+        record = state["actions"][aid]
+        status = record["status"]
+        waiting = [n for n in action.get("needs", []) if evaluate(n)["decision"] != "reuse"]
+        slot = action.get("selection_slot")
+        decision, reason = "run", status
+        attempt = state["attempts"].get(record.get("current_attempt"), {})
+        if status in ("submitted", "waiting_download", "running"):
+            changed = (aid in stale or waiting or record.get("blocked_reason")
+                       or attempt.get("fingerprint") != record.get("current_fingerprint"))
+            resumable = attempt.get("job") or attempt.get("response_path")
+            decision = "resume" if resumable and status != "running" and not changed else "inspect"
+            if changed:
+                reason = "pending_old_input"
+        elif status in ("failed", "unknown", "interrupted"):
+            decision = "inspect"
+        elif aid in stale:
+            decision, reason = "replan", "settings_changed"
+        elif waiting:
+            decision, reason = "wait", "dependency"
+        elif record.get("blocked_reason"):
+            decision, reason = "blocked", record["blocked_reason"]["code"]
+        elif status == "complete":
+            decision = "reuse"
+            if slot:
+                try:
+                    if not project.resolve({"selection": slot}, state):
+                        raise NTFError("empty_selection", "请先选取素材。")
+                except NTFError as exc:
+                    decision, reason = "select", exc.code
+            if action["kind"] == "compose":
+                render = state["renders"].get(record.get("render"), {})
+                path = render.get("video_path")
+                if not path:
+                    decision, reason = "inspect", "missing_result"
+                for name, expected in render.get("artifact_sha256", {}).items():
+                    artifact = project.path(name)
+                    if not artifact.is_file() or file_digest(artifact) != expected:
+                        decision, reason = "inspect", "render_modified"
+                        break
+            elif not (slot or record.get("outputs")) and action["kind"] != "manual":
+                decision, reason = "inspect", "missing_result"
+        elif action["kind"] == "manual":
+            decision = "manual"
+        elif (status == "missing_result" and attempt.get("response_path")
+              and attempt.get("fingerprint") == record.get("current_fingerprint")):
+            decision = "resume"
+        row = {"id": aid, "kind": action["kind"], "decision": decision, "reason": reason, "waiting_for": waiting}
+        if action.get("scene_id"):
+            row["scene_id"] = action["scene_id"]
+        if slot:
+            row["selection_slot"] = slot
+            if slot in state["selection"]:
+                row["selected"] = state["selection"][slot]
+        if record.get("outputs"):
+            row["outputs"] = record["outputs"]
+        if record.get("render"):
+            row["render"] = record["render"]
+        decisions[aid] = row
+        return row
+
+    rows = [evaluate(aid) for aid in actions]
+    return {"basis": "storyboard" if storyboard else "workflow", "actions": rows,
+            "needs_plan": bool(stale) or saved["actions"] != plan["actions"]
+                          or (not actions and bool(project.storyboard.get("scenes"))),
+            "removed": [a["id"] for a in saved["actions"] if a["id"] not in actions],
+            "reusable": [r["id"] for r in rows if r["decision"] == "reuse"],
+            "ready": [r["id"] for r in rows if r["decision"] == "run"],
+            "affected": [r["id"] for r in rows if r["decision"] != "reuse"]}
 
 
 def status(project, refresh_first=True):

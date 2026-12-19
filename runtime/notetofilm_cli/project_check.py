@@ -14,7 +14,9 @@ from .workflow import settings_fingerprint, validate_plan
 
 
 class _Check:
-    def __init__(self, root):
+    def __init__(self, root, *, portable=False):
+        self.portable = portable
+        self.digests = {}
         self.root = Path(root).expanduser().resolve()
         self.issues = []
         self.pending = []
@@ -62,6 +64,8 @@ class _Check:
         if not isinstance(values, dict):
             self.issue(file, "output", "compose_invalid", "output 需要是对象。")
             return
+        if self.portable and isinstance(values.get("subtitle_font_file"), str):
+            self.local_file(file, "output.subtitle_font_file", values["subtitle_font_file"])
         for key, value in values.items():
             # 清单可从分镜引用设置，解析后由 plan_timeline 校验实际值。
             if file != "project.json" and isinstance(value, dict) and "storyboard_ref" in value:
@@ -74,6 +78,9 @@ class _Check:
     def local_file(self, file, path, value, code="missing_input"):
         if not isinstance(value, str) or not value.strip():
             self.issue(file, path, "invalid_path", "请填写工程内的文件路径。")
+            return None
+        if self.portable and Path(value).is_absolute():
+            self.issue(file, path, "absolute_path", "请把文件放在工程内，改用相对路径后再移交。")
             return None
         try:
             target = inside(self.root, value)
@@ -128,7 +135,8 @@ class _Check:
                 continue
             if isinstance(child, (list, dict)):
                 self.references(file, child_path, child, planned=planned)
-            elif key in ("path", "native_subtitles_path", "subtitles_path"):
+            elif (key in ("path", "native_subtitles_path", "subtitles_path")
+                  or (self.portable and key == "subtitle_font_file" and child and file == "workflow.json")):
                 self.local_file(file, child_path, child)
 
     def state(self, state):
@@ -147,13 +155,17 @@ class _Check:
             target = self.local_file(file, path + ".path", asset.get("path"), "missing_asset")
             if target:
                 try:
-                    actual = file_digest(target)
+                    actual = self.digest(target)
                 except OSError:
                     self.issue(file, path, "asset_unreadable", "请检查素材文件的读取权限。")
                 else:
                     if actual != asset.get("sha256"):
                         self.issue(file, path + ".sha256", "asset_modified",
                                    "文件与登记摘要不符，请恢复原件或另行导入新素材。", source=asset["path"])
+            if self.portable and isinstance(asset.get("source"), dict):
+                for key in ("page", "file", "request_path"):
+                    if asset["source"].get(key):
+                        self.local_file(file, f"{path}.source.{key}", asset["source"][key], "missing_edit_source")
             for key in ("subtitles_path", "boundaries_path"):
                 if asset.get("metadata", {}).get(key):
                     self.local_file(file, f"{path}.metadata.{key}", asset["metadata"][key])
@@ -188,6 +200,7 @@ class _Check:
                 continue
             timeline = self.local_file(file, path + ".timeline_path", record.get("timeline_path"), "missing_render_file")
             if timeline:
+                windows = None
                 try:
                     windows = _timeline(read_json(timeline), record.get("duration_seconds"))
                     if not windows or (record.get("scenes") and _timeline(record) != windows):
@@ -196,15 +209,108 @@ class _Check:
                     self.error(file, path + ".timeline_path", exc)
                 except (TypeError, OverflowError):
                     self.issue(file, path, "state_format", "请核对登记时长和时间表中的秒数。")
-                if not timeline.with_name("inputs.json").is_file():
+                if self.portable:
+                    try:
+                        self.history(path, record, timeline, windows)
+                    except NTFError as exc:
+                        self.error(file, path, exc)
+                    except (OSError, AttributeError, KeyError, ValueError, TypeError, OverflowError, RuntimeError):
+                        self.issue(file, path, "invalid_history", "请核对该版输入快照、分轨和交付文件记录。")
+                elif not timeline.with_name("inputs.json").is_file():
                     self.issue(file, path, "missing_snapshot", "缺少 inputs.json，只能按这版时间表查看镜头窗口。",
                                severity="warning")
             video = record.get("video_path") or record.get("mp4_path")
-            if video or record.get("rendered"):
-                self.local_file(file, path + ".video_path", video, "missing_render_file")
+            if not (self.portable and timeline):
+                if video or record.get("rendered"):
+                    self.local_file(file, path + ".video_path", video, "missing_render_file")
+                for key in ("subtitles_path", "native_subtitles_path"):
+                    if record.get(key):
+                        self.local_file(file, f"{path}.{key}", record[key], "missing_render_file")
+
+    def sources(self):
+        file = "sources/index.json"
+        index = self.root / file
+        if not (index.is_file() or index.is_symlink()):
+            return
+        try:
+            data = read_json(inside(self.root, file))
+        except NTFError as exc:
+            self.error(file, "", exc)
+            return
+        # 材料索引由 Agent 维护。只查明确声明的本地文件，不访问来源链接。
+        rows = data.get("sources") if isinstance(data, dict) else data
+        if isinstance(rows, list):
+            for i, item in enumerate(rows):
+                value = item.get("path") if isinstance(item, dict) else None
+                if isinstance(value, str) and not value.startswith(("https://", "http://")):
+                    self.local_file(file, f"sources[{i}].path", value, "missing_edit_source")
+
+    def digest(self, target):
+        if target not in self.digests:
+            self.digests[target] = file_digest(target)
+        return self.digests[target]
+
+    def history(self, path, record, timeline, windows):
+        """检查制作和交付所需的文件。镜头缓存可以从原件重建。"""
+        name = timeline.with_name("inputs.json").relative_to(self.root).as_posix()
+        artifacts = record.get("artifact_sha256")
+        if not artifacts:
+            self.issue("state.json", path, "unverified_render", "旧版缺少交付文件摘要，只能核对文件和已记录的输入。",
+                       severity="warning")
+        files = {"inputs": name, "timeline_path": record["timeline_path"]}
+        video = record.get("video_path") or record.get("mp4_path")
+        if video or record.get("rendered"):
+            files["video_path"] = video
+        for key in ("subtitles_path", "native_subtitles_path"):
+            if record.get(key):
+                files[key] = record[key]
+        for i, stem in enumerate(record.get("stems", [])):
+            files[f"stems[{i}].path"] = stem["path"]
+        inputs = None
+        for field, value in files.items():
+            target = self.local_file("state.json", f"{path}.{field}", value, "missing_render_file")
+            if field == "inputs":
+                inputs = target
+            if target and artifacts and self.digest(target) != artifacts.get(value):
+                self.issue("state.json", f"{path}.{field}", "render_modified",
+                           "请恢复与合成记录一致的交付文件或快照。", source=value)
+        if not inputs:
+            return
+        snapshot = read_json(inputs)
+        if snapshot.get("manifest_path"):
+            self.local_file(name, "manifest_path", snapshot["manifest_path"], "missing_edit_source")
+        manifest = snapshot["manifest"]
+        scenes = manifest["scenes"]
+        if windows is not None and [s["id"] for s in scenes] != list(windows):
+            self.issue(name, "manifest.scenes", "trace_mismatch", "请恢复与该版镜头顺序一致的输入快照。")
+        font = manifest.get("output", {}).get("subtitle_font_file")
+        if font:
+            self.local_file(name, "manifest.output.subtitle_font_file", font)
+        background = manifest.get("background_audio") or []
+        media = background[:] if isinstance(background, list) else [background]
+        for index, scene in enumerate(scenes):
+            media.extend(scene["visuals"])
+            if scene.get("audio"):
+                media.append(scene["audio"])
             for key in ("subtitles_path", "native_subtitles_path"):
-                if record.get(key):
-                    self.local_file(file, f"{path}.{key}", record[key], "missing_render_file")
+                value = scene.get(key)
+                if not value or (key == "subtitles_path" and scene.get("subtitles") is False):
+                    continue
+                field = f"manifest.scenes[{index}].{key}"
+                target = self.local_file(name, field, value, "missing_history_input")
+                if target and "subtitle_sha256" in record:
+                    expected = record["subtitle_sha256"].get(target.relative_to(self.root).as_posix())
+                    if self.digest(target) != expected:
+                        self.issue(name, field, "history_input_modified", "请恢复该版字幕源文件。", source=value)
+        for ref in media:
+            if "asset_id" in ref:
+                self.asset_ref(name, "manifest", ref["asset_id"])
+            target = self.local_file(name, "manifest", ref["path"], "missing_history_input")
+            if target and not ref.get("sha256"):
+                self.issue(name, "manifest", "unverified_input", "旧版未保存该输入的摘要。", severity="warning",
+                           source=ref["path"])
+            elif target and self.digest(target) != ref["sha256"]:
+                self.issue(name, "manifest", "history_input_modified", "请恢复该版使用的素材文件。", source=ref["path"])
 
     def workflow(self, plan, document, board):
         try:
@@ -257,8 +363,8 @@ class _Check:
         return {"scene_count": len(timeline["scenes"]), "duration_seconds": timeline["duration_seconds"]}
 
 
-def check_project(root, *, manifest=None):
-    check = _Check(root)
+def check_project(root, *, manifest=None, portable=False):
+    check = _Check(root, portable=portable)
     doc = check.document("project.json")
     state = check.document("state.json")
     plan = check.document("workflow.json")
@@ -274,6 +380,9 @@ def check_project(root, *, manifest=None):
         check.references("project.json", "background_audio", doc.get("background_audio"))
     check.workflow(plan or {"actions": []}, doc or {}, board)
     result = {}
+    if portable:
+        check.sources()
+        result["portable"] = {"renders": len((state or {}).get("renders", {})), "files_hashed": len(check.digests)}
     if manifest is not None:
         result["manifest"] = None
         if doc is not None and state is not None and (not has_board or board is not None):

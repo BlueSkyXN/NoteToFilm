@@ -80,6 +80,17 @@ def parser():
     check = commands.add_parser("check", help="只读核对工程结构、素材摘要与引用，可同时检查合成清单")
     check.add_argument("project")
     check.add_argument("--manifest", help="按合成规则检查指定清单和时间安排，不登记预排")
+    check.add_argument("--portable", action="store_true", help="移交前核对历史输入、交付文件和可编辑源文件")
+    impact = commands.add_parser("impact", help="只读查看哪些动作可以沿用、需要重做或有待处理")
+    impact.add_argument("project")
+    impact.add_argument("--storyboard", action="store_true", help="按当前分镜推演标准计划，保留已存计划")
+    diff = commands.add_parser("diff", help="只读比较两个合成版本，或与待合成清单比较")
+    diff.add_argument("project")
+    diff.add_argument("--from", dest="base", required=True, metavar="ID")
+    target = diff.add_mutually_exclusive_group(required=True)
+    target.add_argument("--to", metavar="ID")
+    target.add_argument("--manifest", metavar="FILE", help="预排当前清单，并核对基准版的可复用片段")
+    diff.add_argument("--expect-scene", action="append", help="列出预期修改范围外的直接改动，可重复")
     trace = commands.add_parser("trace", help="只读查看合成版本、镜头时间和采用的源文件")
     trace.add_argument("project")
     trace.add_argument("--render", help="指定合成记录 ID，省略时列出所有版本")
@@ -89,6 +100,7 @@ def parser():
     run = commands.add_parser("run", help="Execute ready work or resume recorded tasks")
     run.add_argument("project")
     run.add_argument("--action")
+    run.add_argument("--reuse-from", metavar="ID", help="为 --action 指定的合成动作复用某版镜头片段")
     run.add_argument("--config")
     run.add_argument("--connections-file")
     run.add_argument("--wait-seconds", type=float, default=0)
@@ -125,6 +137,7 @@ def parser():
     compose.add_argument("project")
     compose.add_argument("--manifest", required=True)
     compose.add_argument("--plan-only", action="store_true")
+    compose.add_argument("--reuse-from", metavar="ID", help="校验并复用指定版本的镜头或画面片段")
     compose.add_argument("--stems", action="store_true", help="另存旁白轨和每层背景声为 WAV，用于分层量电平")
     motion = commands.add_parser('motion', help='从参数化图层、关键帧和路径生成项目动效素材')
     motion.add_argument('project')
@@ -428,8 +441,14 @@ def dispatch(args):
         return result
     if args.command == "check":
         from .project_check import check_project
-        return check_project(args.project, manifest=args.manifest)
+        return check_project(args.project, manifest=args.manifest, portable=args.portable)
     project = Project(args.project)
+    if args.command == "impact":
+        from .workflow import impact_project
+        return impact_project(project, storyboard=args.storyboard)
+    if args.command == "diff":
+        from .revision import diff_project
+        return diff_project(project, args.base, target=args.to, manifest=args.manifest, expected=args.expect_scene)
     if args.command == "trace":
         from .trace import trace_project
         return trace_project(project, render_id=args.render, scene_id=args.scene, at=args.at)
@@ -514,7 +533,7 @@ def dispatch(args):
             return run(project, config, args.action, args.wait_seconds, args.retry, args.force,
                        kind=args.kind, scene_ids=args.scene_ids, poll_only=args.poll_only,
                        submit_only=args.submit_only, max_new_actions=args.max_new_actions,
-                       stop_on_error=args.stop_on_error)
+                       stop_on_error=args.stop_on_error, reuse_from=args.reuse_from)
     if args.command == "select":
         selected = project.select(args.slot, args.asset_ids)
         selected["state"] = status(project)
@@ -537,7 +556,7 @@ def dispatch(args):
         if args.stems and args.plan_only:
             raise NTFError('compose_parameters', '--stems 需要渲染出成片；不要和 --plan-only 同时使用。')
         return compose_project(project, read_json(args.manifest), render=not args.plan_only,
-                               stems=args.stems, manifest_path=args.manifest)
+                               stems=args.stems, manifest_path=args.manifest, reuse_from=args.reuse_from)
     if args.command == 'motion':
         from .motion import motion_project
         return motion_project(project, read_json(args.manifest), scene_ids=args.scene_ids, stage=args.stage,
