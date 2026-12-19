@@ -36,6 +36,6 @@ description: "从材料制作完整视频，或跨阶段修改、继续已有视
 
 返修时按用户反馈定位原版本和受影响的部分，保留未改内容。更新对应的主记录、素材引用和时间表，复查改动及相邻衔接。按 compose 的交付方法核对实际文件。需要审阅页时，用 `ntf preview PROJECT --video FINAL_FILE --timeline TIMELINE --output DIR` 指向最终版本。
 
-工程占用较大时，用 `ntf storage PROJECT` 分清素材、尝试、交付和缓存。需要整理某版时先用 `ntf clean PROJECT --render ID` 预览，核对后期脚本和跨项目引用。用户确认删除范围后才加 `--apply`，再检查剩余文件和交付入口。
+工程占用较大时，用 `ntf storage PROJECT` 分清素材、尝试、交付和缓存。需要整理某版时先用 `ntf clean PROJECT --render ID` 预览，核对后期脚本和跨项目引用。共享缓存用 `ntf cache PROJECT` 查看涉及哪些版本，用 `--max-bytes N` 另行预览容量回收。用户确认删除范围后才加 `--apply`，再检查剩余文件和交付入口。
 
 返回实际交付位置、候选版区别、检查范围和未完成项。只有任务 ID 时报告已提交。用过付费通道时用 `ntf status PROJECT --usage` 核对提交状态、生成量和直接引用量。跨项目导入或动画间接使用另查采用关系。估算注明依据和账单核对情况。

@@ -84,6 +84,10 @@ def parser():
     storage = commands.add_parser("storage", help="按用途和合成版本统计工程文件的逻辑大小")
     storage.add_argument("project")
     storage.add_argument("--files", action="store_true", help="列出每个普通文件的相对路径、类别和字节数")
+    cache = commands.add_parser("cache", allow_abbrev=False, help="核验工程共享缓存，按容量预览回收")
+    cache.add_argument("project")
+    cache.add_argument("--max-bytes", type=int, help="本次回收后希望保留的共享缓存字节数，0 表示全部可回收项")
+    cache.add_argument("--apply", action="store_true", help="按目标容量重新核验并删除可重建的共享缓存")
     clean = commands.add_parser("clean", allow_abbrev=False, help="预览已完成合成的临时文件，默认只读")
     clean.add_argument("project")
     clean.add_argument("--render", metavar="ID", help="只检查指定的合成版本")
@@ -455,6 +459,9 @@ def dispatch(args):
     if args.command == "storage":
         from .storage import storage_project
         return storage_project(project, details=args.files)
+    if args.command == "cache":
+        from .storage import cache_project
+        return cache_project(project, max_bytes=args.max_bytes, apply=args.apply)
     if args.command == "clean":
         from .storage import clean_project
         return clean_project(project, render_id=args.render, apply=args.apply)

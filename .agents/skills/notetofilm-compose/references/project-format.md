@@ -12,6 +12,7 @@
 | `state.json` | 命令登记动作、尝试、素材、采用关系与成片。不要由多个 Agent 各自读改写整份文件。 |
 | `assets/` | 项目实际使用的素材。保留已登记的文件，替换时登记新版本。 |
 | `work/` | 请求与处理中间文件。字幕、页面资源等可能仍由工程直接引用，移交前按引用核对。 |
+| `cache/segments/` | 工程内共享的无声画面 MOV 和镜头声音 WAV。可用 `ntf cache` 查看每个文件的引用和状态。 |
 | `renders/<ID>/` | 每次合成的 `inputs.json` 和 `timeline.json`，实际编码后另有视频。保留旧结果。 |
 
 ## 哪份文件用来改
@@ -20,9 +21,11 @@
 
 `inputs.json` 保存当时的分镜、选片与已解析的合成清单。直接用 `compose --manifest FILE` 且文件在项目内时，另存可选的 `manifest_path` 相对路径。旧快照、计划动作和项目外清单可能没有这个字段。`timeline.json` 记录这一版的镜头窗口。用 `ntf trace PROJECT --render ID` 查历史，修改实际的脚本或源清单后另出新版。
 
-新版 `state.json` 的 `renders[ID]` 可带 `artifact_sha256`（快照、时间表、成片、字幕及分轨）和 `subtitle_sha256`（合成采用的字幕源文件），按项目相对路径记录。实际编码后另有 `segment_cache`，按镜头 ID 记下片段序号、渲染参数和输入的摘要、片段文件摘要。`renders/<ID>/segments/scene_0000/` 等目录中的 `picture.mov`、`scene.mov` 可用于后续合成。缺少这些片段时可从原件重做。旧记录可直接读取。
+`state.json` 的 `renders[ID]` 可带 `artifact_sha256`（快照、时间表、成片、字幕及分轨）和 `subtitle_sha256`（合成采用的字幕源文件），按项目相对路径记录。实际编码后另有 `segment_cache`，按固定镜头 ID 记录可复用片段。项目仍用 schema 1。
 
-`segments/` 同时容纳返修缓存和合成临时文件。成功登记后保留每镜的 `picture.mov`、`scene.mov`，默认移除本次单段画面、原声处理文件、拼接列表和临时拼接片。用 `--stems` 导出的 WAV 属于交付文件。保留调试文件可用 `--keep-intermediates`。盘点旧工程先用 `ntf storage PROJECT` 和 `ntf clean PROJECT` 只读查看，避免按扩展名或整目录删除。
+`segment_cache` 中 `format: 2` 的条目分别保存 `video_key`、`audio_key`（有效输入和处理参数）、`video_path`、`audio_path`（工程相对路径）及两份文件摘要。相同内容只保存一份。`cache/segments/` 缺失时仍可查历史、播放成片，重新合成需要对应原件。旧格式的 `picture.mov`、`scene.mov` 仍在 `renders/<ID>/segments/scene_0000/` 等目录，按旧版登记校验后使用。
+
+`renders/<ID>/segments/` 下的合成临时文件默认在成功登记后移除。用 `--stems` 导出的 WAV 属于交付文件。调试可加 `--keep-intermediates`。整理工程先用 `ntf storage PROJECT` 盘点，`ntf clean PROJECT` 预览临时文件，`ntf cache PROJECT --max-bytes N` 单独预览回收共享文件。
 
 额外拼接、混音或加字幕时，在现有说明里记下采用文件、对应时间表、源合成 ID 和后期入口。移交保留项目相对路径和实际依赖，不用复制一份分镜或把外部凭据放进项目。
 

@@ -21,6 +21,8 @@
 | 看当前可执行项 | `ntf ready PROJECT` |
 | 只读核对工程，可附带合成清单或检查移交文件 | `ntf check PROJECT [--manifest FILE] [--portable]` |
 | 按用途、版本和执行尝试查看文件大小 | `ntf storage PROJECT [--files]` |
+| 核验共享缓存，查看引用它的版本 | `ntf cache PROJECT` |
+| 预览按容量回收共享缓存 | `ntf cache PROJECT --max-bytes N` |
 | 预览可清理的合成临时文件 | `ntf clean PROJECT [--render ID]` |
 | 删除指定版本符合条件的临时文件 | `ntf clean PROJECT --render ID --apply` |
 | 预判改稿影响和可复用动作 | `ntf impact PROJECT [--storyboard]` |
@@ -134,6 +136,16 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 新建合成时，`compose` 和 `run` 在成片与输入快照、时间表及镜头缓存登记成功后移除本次生成的临时文件，结果见 `cleanup` 或 `executed[].cleanup`。清理异常时仍保留已登记成片，查看 `cleanup.issues`。需要调试时加 `--keep-intermediates`，可在排查后再手动清理。预排不产生中间媒体，不能把该选项与 `--plan-only` 同用。
 
+## 共享缓存与容量回收 · cache
+
+`ntf storage PROJECT` 的 `shared_cache` 统计已登记且仍在工程内的共享文件数、逻辑字节数、引用次数和缺失文件数。共用文件只计一次，已经包含在 `categories.cache` 中。后者还可能包含旧版按镜头保存的 MOV。各版本的 `renders` 只统计对应版本目录里的文件。
+
+`ntf cache PROJECT` 只读核验共享文件。`objects` 按文件列出画面或声音、相对路径、引用次数、版本 ID、最近引用它的合成登记时间和状态。`verified` 已核验，`missing` 缺失或已回收，`modified` 摘要不符，`linked` 是链接，`unreadable` 无法读取，`referenced` 另被工程输入引用。缓存缺失时，原件齐全即可在下次合成时重建所需部分。
+
+`ntf cache PROJECT --max-bytes N` 预览把已登记共享文件的逻辑总量降至 N 字节以内。优先回收最近一次被合成引用时间较早的文件。`0` 表示回收全部符合条件的共享文件。查看 `candidates`、`cleanable_bytes` 和 `projected_bytes`，核对受影响的版本、制作原件和工程外引用。用户确认范围后，加 `--apply` 重新核验并执行。按完整文件回收，可能低于目标。该选项只作用于本次操作。
+
+回收保留正式输入、交付文件、历史记录、旧版 MOV、未登记文件和无法安全核验的对象。被当作制作输入的缓存也保留。出现删除失败、引用记录不可读或无法达到目标时，查看 `remaining_bytes`、`issues` 及 `objects`，退出码为 2。与其他写工程的命令串行执行。普通 `clean` 只处理合成临时文件。
+
 ## 追溯已有合成 · trace
 
 `trace` 只读历史记录。先核对 `rendered`、`video.path` 和 `video.exists`，明确该版 ID。预排有时间表但没有编码视频。另行后期的最终文件需要自己的对应表。
@@ -156,7 +168,9 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `ntf compose PROJECT --manifest FILE --reuse-from OLD` 或 `ntf run PROJECT --action film.compose --reuse-from OLD` 指定同一工程中的合成 ID。后者仅适用于明确指定的合成动作，仍遵守原有就绪和重试规则。合成时不与 `--plan-only` 同用。
 
-`reuse.scene` 沿用已合声的镜头，`reuse.picture` 只沿用加独立旁白前的画面段及所需原声，`reuse.rebuild` 从源素材重做，原因见 `reuse.reasons`。预排、旧版无缓存、文件缺失或摘要变化时会重做相应层。即使全部镜头命中，仍会按新时间表完成拼接、转场、字幕、全片混音和最终编码。新版本有独立文件，原版保留。
+`reuse.scene` 的镜头画面和声音都能沿用，`reuse.picture` 只沿用画面，`reuse.audio` 只沿用声音，`reuse.rebuild` 两者都重做。原因见 `reuse.reasons`。改变原声音量只影响新格式的声音轨。修改画幅或静图时，如果声音输入和镜头时长未变，可以保留声音。转场、字幕、背景声和最终编码仍按新时间表执行。
+
+不指定 `--reuse-from` 时从源文件计算，内容相同的缓存仍共用一份。指定旧版时，先检查当时的输入指纹和文件摘要，能用的旧版 MOV 会抽取所需轨道。预排、未保存摘要的旧版本或缺失片段从原件重做。每一版仍独立保存成片、快照、分轨和字幕。
 
 ## 画面和网页动画 · motion、frames、web-render
 

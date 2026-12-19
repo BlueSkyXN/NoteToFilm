@@ -92,11 +92,16 @@ class Project:
         return read_json(path) if path.is_file() else {"schema_version": 1, "scenes": []}
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, on_failure=None):
         with project_lock(self.root):
             state = self.state
-            yield state
-            atomic_json(self.root / "state.json", state)
+            try:
+                yield state
+                atomic_json(self.root / "state.json", state)
+            except BaseException:
+                if on_failure is not None:
+                    on_failure()  # 在释放工程锁前撤销本次文件移动。
+                raise
 
     def path(self, value):
         return inside(self.root, value)
