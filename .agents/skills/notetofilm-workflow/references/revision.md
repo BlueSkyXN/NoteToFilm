@@ -17,7 +17,7 @@
 ## 只重配第三镜时
 
 1. 先用 `ntf trace PROJECT` 确认原交付版 ID，以下用 `OLD` 代指。更新第三镜的正文或读法。标准分镜用 `ntf impact PROJECT --storyboard` 看影响。若 `s03.audio` 待执行、`film.compose` 等它完成、画面动作可复用，重新计划后只重配该句，核对新时长和采用位。
-2. 用计划合成时执行 `ntf run PROJECT --action film.compose --reuse-from OLD`。自写清单则先用 `ntf diff PROJECT --from OLD --manifest FILE` 核对新音频已被采用，再用 `ntf compose PROJECT --manifest FILE --reuse-from OLD`。若画面也要重做，检查是否改了镜头长度、裁切、原声音量或输出规格。
+2. 用计划合成时执行 `ntf run PROJECT --action film.compose --reuse-from OLD`。自写清单则先用 `ntf diff PROJECT --from OLD --manifest FILE` 核对新音频已被采用，再用 `ntf compose PROJECT --manifest FILE --reuse-from OLD`。若画面也要重做，检查镜头长度、裁切、输出规格和旧缓存是否完整。新版只调原声音量时可沿用画面。
 3. 用新合成 ID 替换 `NEW`，执行 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03`。文稿变了但配音文件没变时，查是否仍引用旧声音。`unexpected_scenes` 为空也要看全片设置与时间偏移。若后半段整体提前，按新版窗口复查切点、字幕和音乐落点。
 
 ## 留给下一次修改
