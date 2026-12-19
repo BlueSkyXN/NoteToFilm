@@ -11,12 +11,12 @@ import wave
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
-from notetofilm_local.cli import main
-from notetofilm_local.errors import NTFError
-from notetofilm_local.io import atomic_json, read_json
-from notetofilm_local.project import Project, init_project
-from notetofilm_local.runner import compose_project
-from notetofilm_local.trace import trace_project
+from notetofilm_cli.cli import main
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.io import atomic_json, read_json
+from notetofilm_cli.project import Project, init_project
+from notetofilm_cli.runner import compose_project
+from notetofilm_cli.trace import trace_project
 
 
 class TraceTests(unittest.TestCase):

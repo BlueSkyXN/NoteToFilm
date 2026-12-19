@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from urllib.parse import urlsplit
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.preview import export_preview
-from notetofilm_local.project import init_project
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.preview import export_preview
+from notetofilm_cli.project import init_project
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')

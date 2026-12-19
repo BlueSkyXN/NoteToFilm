@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""打包可独立安装的 CLI 与 Skill 源码，输出 ZIP 或 tar.gz。"""
+"""将 NoteToFilm CLI 和七个 Skill 的源码打包为 ZIP 或 tar.gz。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def included_files(root: Path) -> list[Path]:
     for name in sorted(ROOT_FILES) + list(COMPONENTS):
         component = root / name
         if component.is_symlink():
-            raise ValueError(f"Cannot package a symbolic link: {name}")
+            raise ValueError(f"无法打包符号链接 {name}，请使用实际文件或目录。")
         if component.is_file():
             candidates.append(component)
         elif component.is_dir():
@@ -52,7 +52,7 @@ def included_files(root: Path) -> list[Path]:
         if relative.parts[0] in {"config", "configs"} and path.is_file() and ".example." not in path.name:
             continue
         if path.is_symlink():
-            raise ValueError(f"Cannot package a symbolic link: {relative}")
+            raise ValueError(f"无法打包符号链接 {relative}，请使用实际文件或目录。")
         if path.is_file():
             result.append(path)
     return result
@@ -60,39 +60,42 @@ def included_files(root: Path) -> list[Path]:
 
 def check_components(root: Path) -> dict:
     manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
-    if manifest.get("$schema") != SCHEMA or manifest.get("name") != "notetofilm-local":
-        raise ValueError("Unexpected plugin manifest")
+    if manifest.get("$schema") != SCHEMA or manifest.get("name") != "notetofilm-cli":
+        raise ValueError("请检查 plugin.json 的 $schema 和 name，NoteToFilm CLI 的标识应为 notetofilm-cli。")
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     if project["name"] != manifest["name"] or project["version"] != manifest["version"]:
-        raise ValueError("Python package and plugin identity or version differ")
+        raise ValueError("请统一 pyproject.toml 和 plugin.json 中的名称与版本。")
     interface = manifest.get("extensions", {}).get("com.openai", {}).get("interface", {})
     if len(interface.get("shortDescription", "")) > 30:
-        raise ValueError("Plugin shortDescription exceeds 30 characters")
+        raise ValueError("请将 plugin.json 中的 shortDescription 缩短到 30 个字符以内。")
     for name in SKILL_NAMES:
         skill = root / ".agents/skills" / name
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         if not text.startswith("---\n") or f"name: {name}\n" not in text:
-            raise ValueError(f"Invalid skill frontmatter: {skill.name}")
+            raise ValueError(f"请检查 {skill.name} 的 SKILL.md 文件头和 name 字段。")
         if "TODO" in text:
-            raise ValueError(f"Unfinished skill: {skill.name}")
+            raise ValueError(f"请处理 {skill.name} 的 SKILL.md 中的 TODO。")
         if not (skill / "agents/openai.yaml").is_file():
-            raise ValueError(f"Missing skill metadata: {skill.name}")
+            raise ValueError(f"请补齐 {skill.name}/agents/openai.yaml。")
         for name in ("runtime.md", "project-format.md", "commands.md"):
             if not (skill / "references" / name).is_file():
-                raise ValueError(f"Missing self-contained reference: {skill.name}/{name}")
+                raise ValueError(f"请补齐 {skill.name}/references/{name}。")
         # Source packages must not include generated, machine-specific install locations.
         if '"ntf_command"' in (skill / "references/runtime.md").read_text(encoding="utf-8"):
-            raise ValueError(f"Installed runtime locator found in source package: {skill.name}")
+            raise ValueError(f"请使用 {skill.name} 的源文件打包，当前引用含有本机安装位置。")
     for name in ("__init__.py", "__main__.py", "cli.py"):
+        if not (root / "runtime/notetofilm_cli" / name).is_file():
+            raise ValueError(f"请补齐 NoteToFilm CLI 源码 runtime/notetofilm_cli/{name}。")
+    for name in ("__init__.py", "__main__.py"):
         if not (root / "runtime/notetofilm_local" / name).is_file():
-            raise ValueError(f"Missing runtime source: {name}")
+            raise ValueError(f"请补齐旧版 Python 兼容入口 {name}。")
     return manifest
 
 
 def build(root: Path, output: Path) -> dict:
     root, output = root.resolve(), output.resolve()
     if output.is_relative_to(root) and not output.is_relative_to(root / "dist"):
-        raise ValueError("Write the archive under dist/ or outside the plugin source directory")
+        raise ValueError("请将分发包写入 dist/ 或 NoteToFilm CLI 源码目录以外的位置。")
     manifest = check_components(root)
     files = included_files(root)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -106,7 +109,7 @@ def build(root: Path, output: Path) -> dict:
                 archive.writestr(info, path.read_bytes())
         with zipfile.ZipFile(output) as archive:
             if archive.testzip() is not None:
-                raise ValueError("Archive member failed to read")
+                raise ValueError("ZIP 文件校验失败，请重新打包。")
             count = len(archive.infolist())
     elif output.name.endswith(".tar.gz"):
         with output.open("wb") as handle, gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as compressed:
@@ -119,13 +122,13 @@ def build(root: Path, output: Path) -> dict:
         with tarfile.open(output, "r:gz") as archive:
             count = len(archive.getmembers())
     else:
-        raise ValueError("Output must end in .zip or .tar.gz")
+        raise ValueError("--output 文件名须以 .zip 或 .tar.gz 结尾。")
     return {"status": "packaged", "plugin": prefix, "version": manifest["version"], "archive": str(output), "files": count, "bytes": output.stat().st_size}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", required=True, help="指定 dist/ 下或源码目录外的分发包路径")
     args = parser.parse_args()
     try:
         result = build(ROOT, Path(args.output))

@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
-from notetofilm_local.adapters.edge_tts import synthesize
-from notetofilm_local.errors import NTFError
-from notetofilm_local.media import read_subtitles
+from notetofilm_cli.adapters.edge_tts import synthesize
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.media import read_subtitles
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and ffprobe required")
@@ -33,7 +33,7 @@ class EdgeAudioTests(unittest.TestCase):
                            "text": "FIXTURE boundary"}
                     yield {"type": "audio", "data": audio}
             fake = types.SimpleNamespace(__version__="fixture", Communicate=Communicate)
-            with patch("notetofilm_local.adapters.edge_tts._load_edge_tts", return_value=fake):
+            with patch("notetofilm_cli.adapters.edge_tts._load_edge_tts", return_value=fake):
                 result = synthesize("Fixture only", root / "generated")
             cues = read_subtitles(result["subtitles_path"])
             self.assertEqual(cues[0]["start_seconds"], 0.1)
@@ -44,7 +44,7 @@ class EdgeAudioTests(unittest.TestCase):
             self.assertEqual(Path(result["audio_path"]).read_bytes(), audio)
 
     def test_word_boundaries_become_short_punctuated_cues(self):
-        from notetofilm_local.adapters.edge_tts import _boundary_cues, _subtitles_with_source
+        from notetofilm_cli.adapters.edge_tts import _boundary_cues, _subtitles_with_source
         spoken = "清晨，纸船缓缓漂过木桥：让 Pip 在岸边画一颗星。"
         tokens = ["清晨", "纸船", "缓缓", "漂过", "木桥", "让", "Pip", "在", "岸边", "画", "一颗", "星"]
         events = [{"type": "WordBoundary", "offset": i * 5_000_000, "duration": 3_000_000, "text": token}
@@ -65,7 +65,7 @@ class EdgeAudioTests(unittest.TestCase):
         self.assertEqual(_boundary_cues(events[:1], "清晨。纸船已经出发。"), incomplete)
 
     def test_overlong_clause_breaks_at_last_mark_instead_of_mid_phrase(self):
-        from notetofilm_local.adapters.edge_tts import _subtitles_with_source
+        from notetofilm_cli.adapters.edge_tts import _subtitles_with_source
         def cues_for(spoken, tokens):
             events = [{"type": "WordBoundary", "offset": i * 3_000_000, "duration": 2_000_000, "text": token}
                       for i, token in enumerate(tokens)]
@@ -94,7 +94,7 @@ class EdgeAudioTests(unittest.TestCase):
                 yield {}
         fake = types.SimpleNamespace(__version__="fixture", Communicate=Communicate)
         with tempfile.TemporaryDirectory(prefix="ntf-audio-fail-") as tmp:
-            with patch("notetofilm_local.adapters.edge_tts._load_edge_tts", return_value=fake):
+            with patch("notetofilm_cli.adapters.edge_tts._load_edge_tts", return_value=fake):
                 with self.assertRaises(NTFError) as failure:
                     synthesize("Fixture", Path(tmp) / "audio")
             self.assertNotIn("never-print", json.dumps(failure.exception.as_dict()))

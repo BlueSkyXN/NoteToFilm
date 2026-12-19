@@ -6,11 +6,15 @@
 
 ## 安装与依赖
 
+找不到 `ntf` 时，先看安装器返回的 `ntf_command` 能否运行。可以运行时，检查 `bin_command` 所在目录是否在当前终端的 `PATH` 中。若省略了 `--bin-dir`，直接使用 `ntf_command` 即可。可编辑安装则激活对应的虚拟环境。
+
+显示了意外的版本或缺少子命令时，用 `command -v ntf`（Windows 用 `where.exe ntf`）查看命令位置，再核对 `ntf install-info` 的 `package` 和 `python`。如果是其他工作树或旧安装，改用目标环境的绝对路径。安装器遇到不同的同名命令会停止，`--upgrade` 不覆盖它。
+
 | code | 原因 | 处理 |
 |---|---|---|
 | `audio_dependency_missing` | 没装 Edge TTS | 安装 `audio` extra，或安装器加 `--with-audio` |
 | `render_dependency_missing`、`text_dependency_missing` | 动效、联系表、子帧模糊、网页动画局部重渲（`--range`）或 Pillow 字幕需要 Pillow | 安装 `render` extra，或安装器加 `--with-render` |
-| `web_dependency_missing` | 没装 Playwright | 安装 `web` extra，或安装器加 `--with-web` |
+| `web_dependency_missing` | 当前入口无法导入 Playwright 同步接口 | 本机构建的 `dist/ntf` 不含 Playwright，请切换到 Python 安装版。在目标环境安装 `web` extra，或用安装器加 `--with-web`。用 `ntf install-info --require-web` 复查 |
 | `web_browser_missing` | 找不到无头浏览器 | 安装 Google Chrome，或执行 `python -m playwright install chromium` |
 | `media_tool_missing` | 找不到 `ffmpeg` 或 `ffprobe` | 安装 FFmpeg 并确认在 `PATH` 中；`ntf install-info` 显示实际找到的路径 |
 | `subtitle_filter_missing` | 当前 FFmpeg 没有 subtitles 滤镜 | 改用 Pillow 绘制字幕（`subtitle_renderer: pillow`，安装 `render` extra 并提供 `subtitle_font_file`），或换带 subtitles 滤镜的 FFmpeg |

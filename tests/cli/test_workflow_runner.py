@@ -9,12 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from notetofilm_local.cli import add_request, main
-from notetofilm_local.errors import NTFError
-from notetofilm_local.io import digest
-from notetofilm_local.project import init_project
-from notetofilm_local.runner import _claim, execute_action, run
-from notetofilm_local.workflow import action_request, make_plan, save_plan, status, validate_plan
+from notetofilm_cli.cli import add_request, main
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.io import digest
+from notetofilm_cli.project import init_project
+from notetofilm_cli.runner import _claim, execute_action, run
+from notetofilm_cli.workflow import action_request, make_plan, save_plan, status, validate_plan
 
 
 class FakeAdapter:
@@ -54,7 +54,7 @@ class WorkflowTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.project = init_project(Path(self.temp.name) / "film", "Local test")
-        self.probe = patch("notetofilm_local.media.probe", side_effect=lambda path: {
+        self.probe = patch("notetofilm_cli.media.probe", side_effect=lambda path: {
             "path": str(Path(path).resolve()),
             "kind": "audio" if str(path).endswith(".wav") else "video" if str(path).endswith(".mp4") else "image",
             "duration_seconds": 2.0, "width": 640, "height": 360,
@@ -76,15 +76,15 @@ class WorkflowTests(unittest.TestCase):
     def adapter_context(self, adapter):
         from contextlib import ExitStack
         stack = ExitStack()
-        stack.enter_context(patch("notetofilm_local.config.resolve_route", side_effect=lambda config, route, kind: {
+        stack.enter_context(patch("notetofilm_cli.config.resolve_route", side_effect=lambda config, route, kind: {
             "id": "configured-company", "model": "opaque-test-model", "adapter": "fixture",
             "connection": {"base_url": (config or {}).get("base", "https://first.invalid")},
         }))
-        stack.enter_context(patch("notetofilm_local.capabilities.check_request"))
+        stack.enter_context(patch("notetofilm_cli.capabilities.check_request"))
         def selected(route):
             adapter.routes.append(copy.deepcopy(route))
             return adapter
-        stack.enter_context(patch("notetofilm_local.adapters.get_adapter", side_effect=selected))
+        stack.enter_context(patch("notetofilm_cli.adapters.get_adapter", side_effect=selected))
         self.addCleanup(stack.close)
         return stack
 

@@ -42,9 +42,9 @@ class SourceDeliveryTests(unittest.TestCase):
                 self.assertEqual(ignored.returncode, 1, ignored.stdout + ignored.stderr)
             packager.build(ROOT, archive)
             with zipfile.ZipFile(archive) as source_zip:
-                names = {Path(name).relative_to('notetofilm-local').as_posix()
+                names = {Path(name).relative_to('notetofilm-cli').as_posix()
                          for name in source_zip.namelist()}
-                self.assertIn('runtime/notetofilm_local/cli.py', names)
+                self.assertIn('runtime/notetofilm_cli/cli.py', names)
                 self.assertIn('scripts/check_cli.py', names)
                 self.assertIn('configs/company.example.json', names)
                 self.assertIn('tests/cli/test_source_delivery.py', names)
@@ -52,7 +52,7 @@ class SourceDeliveryTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith(('app/', 'local/', 'data/', 'config/')) for name in names))
                 self.assertFalse({'requirements.txt', 'scripts/check_tests.py', 'scripts/migrate_config.py'} & names)
                 source_zip.extractall(self.directory)
-            source = self.directory / 'notetofilm-local'
+            source = self.directory / 'notetofilm-cli'
             self.assertFalse((source / 'local').exists())
             self.execute(sys.executable, source / 'scripts/ntf.py', '--help')
             self.execute(sys.executable, source / 'scripts/sync_skill_references.py', '--check')
@@ -61,6 +61,7 @@ class SourceDeliveryTests(unittest.TestCase):
                 sys.executable, source / 'scripts/install.py',
                 '--skills-dir', self.directory / 'installed skills',
                 '--runtime-dir', self.directory / 'installed runtime',
+                '--bin-dir', self.directory / 'user bin',
             ))
             command = installed['ntf_command']
             self.assertEqual(len(installed['skills']), 7)
@@ -78,7 +79,33 @@ class SourceDeliveryTests(unittest.TestCase):
             self.assertFalse(source.exists())
             version = self.execute(command, '--version').strip()
             self.assertEqual(version, f"NoteToFilm CLI {installed['version']}")
+            self.assertEqual(installed['plugin'], 'notetofilm-cli')
+            self.assertEqual(installed['python_module_argv'][-1], 'notetofilm_cli')
+            interpreter = installed['python_module_argv'][0]
             information = json.loads(self.execute(command, 'install-info'))
+            self.assertEqual(Path(information['package']).name, 'notetofilm_cli')
+            for module in ('notetofilm_local', 'notetofilm_local.cli'):
+                self.assertEqual(json.loads(self.execute(interpreter, '-I', '-m', module, 'install-info')), information)
+            self.execute(interpreter, '-I', '-c', '''
+from importlib.metadata import version
+from notetofilm_cli import __version__
+from notetofilm_local.project import Project as OldProject
+from notetofilm_cli.project import Project
+from notetofilm_cli.errors import NTFError
+from notetofilm_local.errors import NTFError as OldError
+import notetofilm_local.adapters.edge_tts as old_audio
+import notetofilm_cli.adapters.edge_tts as new_audio
+assert version("notetofilm-cli") == __version__
+assert OldProject is Project and NTFError is OldError and old_audio is new_audio
+''')
+            shortcut = Path(installed['bin_command'])
+            self.assertEqual(shortcut, self.directory / 'user bin' / 'ntf')
+            self.assertTrue(shortcut.samefile(command))
+            self.assertEqual(json.loads(self.execute(*installed['python_module_argv'], 'install-info')), information)
+            environment = dict(os.environ, PATH=str(shortcut.parent) + os.pathsep + os.environ['PATH'])
+            from_path = subprocess.run(['ntf', 'install-info'], env=environment, cwd=self.directory,
+                                       check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(from_path.stdout), information)
             self.assertTrue(Path(information['package']).is_relative_to(Path(installed['runtime_dir'])))
             self.assertIsNone(information['edge_tts'])
             for name in installed['skills']:
@@ -86,6 +113,7 @@ class SourceDeliveryTests(unittest.TestCase):
                 text = (skill / 'references/runtime.md').read_text()
                 locator = json.loads(re.search(r'```json\n(.*?)\n```', text, re.DOTALL).group(1))
                 self.assertEqual(locator['ntf_command'], command)
+                self.assertEqual(locator['python_module_argv'], installed['python_module_argv'])
                 self.assertEqual(set(locator['skill_locations']), set(installed['skills']))
                 self.assertTrue(all((Path(path) / 'SKILL.md').is_file()
                                     for path in locator['skill_locations'].values()))

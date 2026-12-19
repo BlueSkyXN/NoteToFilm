@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from notetofilm_local.adapters import get_adapter
-from notetofilm_local.config import (_parse_env, codex_provider, connection_status, load_config, load_env_files,
+from notetofilm_cli.adapters import get_adapter
+from notetofilm_cli.config import (_parse_env, codex_provider, connection_status, load_config, load_env_files,
                                      resolve_route)
-from notetofilm_local.errors import NTFError
+from notetofilm_cli.errors import NTFError
 from test_company_protocols import MockHTTP, PNG
 
 ROOT = Path(__file__).resolve().parents[2]

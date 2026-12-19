@@ -9,10 +9,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.project import init_project
-from notetofilm_local import web_render
-from notetofilm_local.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, _parse_ranges, analyze_text, subtitle_band
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.project import init_project
+from notetofilm_cli import web_render
+from notetofilm_cli.web_render import PageHandler, TEXT_HOOK, _difference, _fingerprint, _merge_spans, _page, _parse_ranges, analyze_text, subtitle_band
 
 ROOT = Path(__file__).resolve().parents[2]
 STARTER = ROOT / '.agents/skills/notetofilm-compose/assets/code-animation'
@@ -376,6 +376,14 @@ class WebRenderEntryTests(unittest.TestCase):
                 web_render.web_render(self.project, 'animation/s01', scene_id='s01', duration=1)
         self.assertEqual(error.exception.code, 'web_dependency_missing')
         self.assertIn('playwright', str(error.exception))
+
+    def test_frozen_program_points_to_a_web_capable_cli(self):
+        with mock.patch.object(sys, 'frozen', True, create=True), mock.patch.dict(sys.modules, {'playwright.sync_api': None}):
+            with self.assertRaises(NTFError) as error:
+                web_render.web_render(self.project, 'animation/s01', scene_id='s01', duration=1)
+        self.assertEqual(error.exception.code, 'web_dependency_missing')
+        self.assertIn('ntf install-info --require-web', str(error.exception))
+        self.assertNotIn('pip install', str(error.exception))
 
     def test_fingerprint_follows_page_files_and_settings(self):
         page = _page(self.project, 'animation/s01')

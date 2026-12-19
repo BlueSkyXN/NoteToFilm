@@ -32,7 +32,7 @@ jobs:
           NO_PROXY: 127.0.0.1,localhost
         run: python -B scripts/check_cli.py
       - name: Package CLI and Skills
-        run: python -B scripts/package.py --output "$RUNNER_TEMP/notetofilm-local.zip"
+        run: python -B scripts/package.py --output "$RUNNER_TEMP/notetofilm-cli.zip"
   # Web 暂不维护：只在 Actions 页面手动运行本工作流时执行。
   offline-regression:
     if: github.event_name == 'workflow_dispatch'

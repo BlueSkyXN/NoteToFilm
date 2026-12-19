@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-from notetofilm_local.compose import compose
-from notetofilm_local.errors import NTFError
+from notetofilm_cli.compose import compose
+from notetofilm_cli.errors import NTFError
 from test_text_overlay import FONT
 
 

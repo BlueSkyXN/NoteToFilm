@@ -12,12 +12,12 @@ from unittest import mock
 
 from PIL import Image, ImageDraw
 
-from notetofilm_local.changes import difference, ranked_changes, scan_changes
-from notetofilm_local.errors import NTFError
-from notetofilm_local.inspection import inspect_media
-from notetofilm_local.media import probe
-from notetofilm_local.review_frames import video_frames
-from notetofilm_local.sheet import contact_sheet
+from notetofilm_cli.changes import difference, ranked_changes, scan_changes
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.inspection import inspect_media
+from notetofilm_cli.media import probe
+from notetofilm_cli.review_frames import video_frames
+from notetofilm_cli.sheet import contact_sheet
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,7 +48,7 @@ class BlockChanges(unittest.TestCase):
             frame = Image.new('RGB', (160, 96), (128, 128, 128))
             ImageDraw.Draw(frame).rectangle((32, 32, 47, 47), fill=(128 + i*4,) * 3)
             images.append((i, frame))
-        with mock.patch('notetofilm_local.changes.video_frames', return_value=images):
+        with mock.patch('notetofilm_cli.changes.video_frames', return_value=images):
             summary, pairs = scan_changes(window, 5, {})
         self.assertEqual(summary['detected_pairs'], 1)
         self.assertEqual((pairs[0]['before_frame'], pairs[0]['after_frame']), (0, 3))
@@ -268,7 +268,7 @@ class ReviewChanges(unittest.TestCase):
         self.assertEqual([views[0]['frame_index'], views[-1]['frame_index']], [0, 629])
         self.assertFalse(result['detail_sheets'])
         self.assertEqual(result['changes']['omitted_pairs'], 0)
-        with mock.patch('notetofilm_local.changes.MAX_SAMPLES', 20):
+        with mock.patch('notetofilm_cli.changes.MAX_SAMPLES', 20):
             with self.assertRaises(NTFError) as exc:
                 contact_sheet(quiet, output=self.root / 'limit', adaptive=True)
             self.assertEqual(exc.exception.code, 'review_too_many_samples')

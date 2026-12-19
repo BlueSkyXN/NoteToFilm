@@ -14,9 +14,9 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLUGIN / "runtime"))
-from notetofilm_local.compose import compose
-from notetofilm_local.errors import NTFError
-from notetofilm_local.media import probe, read_subtitles
+from notetofilm_cli.compose import compose
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.media import probe, read_subtitles
 
 spec = importlib.util.spec_from_file_location("media_fixture_recipe", PLUGIN / "examples/create_media_fixture.py")
 recipe = importlib.util.module_from_spec(spec)
@@ -31,7 +31,7 @@ class MediaComposeTests(unittest.TestCase):
         cls.root = Path(cls.temp.name)
         recipe.create_fixture(cls.root, render=False)
         cls.manifest = json.loads((cls.root / "compose.json").read_text())
-        from notetofilm_local.text_overlay import render_support
+        from notetofilm_cli.text_overlay import render_support
         if not render_support()['ffmpeg_subtitles']:
             # The mixed-media tests exercise sound/timing and sidecar cues;
             # test_text_overlay verifies real Pillow burn pixels independently.
@@ -111,7 +111,7 @@ class MediaComposeTests(unittest.TestCase):
             compose(self.root, manifest, self.root / "subs-bad", render=False)
         self.assertEqual(failure.exception.code, "compose_invalid")
         # Selected narration subtitles are not attached to a scene that turned them off.
-        from notetofilm_local.runner import _prepare_manifest
+        from notetofilm_cli.runner import _prepare_manifest
         prepared = _prepare_manifest(None, {"scenes": [
             {"id": "a", "audio": {"subtitles_path": "x.srt"}, "subtitles": False},
             {"id": "b", "audio": {"subtitles_path": "y.srt"}}]})

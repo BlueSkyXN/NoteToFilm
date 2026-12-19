@@ -11,7 +11,21 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[audio,render,test]'
 ```
 
-可选依赖：
+可编辑安装后，`.venv/bin/ntf` 和 `.venv/bin/python -m notetofilm_cli` 都调用当前工作树的代码。只改 Python 源码时，下次运行即可看到改动。更改入口声明或依赖时重新执行安装命令。沿用旧包名的环境先按[迁移说明](../README.md#从旧包名升级)切换发行包。
+
+希望在任意目录直接运行开发版时，从长期保留的主工作树做一次链接。以下命令适用于 macOS / Linux，前提是 `$HOME/.local/bin` 已在 `PATH` 中且不存在其他同名入口。
+
+```bash
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/.venv/bin/ntf" "$HOME/.local/bin/ntf"
+ntf install-info
+```
+
+这个链接跟随目录中的源码。切换主工作树的分支会更换它实际运行的代码，移走该目录或卸载所在磁盘会让命令失效。需要脱离源码使用时，选择[独立安装](../README.md#只安装命令)。
+
+在其他 worktree 里建立各自的 `.venv` 并做可编辑安装，开发时用 `. .venv/bin/activate` 或直接调用本树的 `.venv/bin/ntf`，保留原有用户级入口。对照 `ntf install-info` 的 `package` 与本树的 `runtime/notetofilm_cli/`，即使版本号相同也能辨认来源。
+
+可选依赖如下。
 
 | extra | 用途 | 额外要求 |
 |---|---|---|
@@ -70,7 +84,7 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 | 新增或修改命令 | 改 `runtime/`，在 `tests/cli/` 补测试，更新 `shared/commands.md` 并同步，改相关 Skill，在 `CHANGELOG.md` 记一条 |
 | 改公共说明 | 只改 `shared/` 的三份文件，再执行 `.venv/bin/python scripts/sync_skill_references.py --write` |
 | 改 Skill | `.agents/skills/` 是唯一源码。相对链接必须指向文件（布局测试会检查）；职责划分见[技能布局](skill-layout.md) |
-| 新增模型或通道 | 更新 `runtime/notetofilm_local/data/models.json` 与 `configs/` 样例；能力按供应商文档、网关接受的请求、适配器已实现的字段、实测结果四层记录，未测的组合写明未测；协议变化同步[通道配置说明](company-protocols.md) |
+| 新增模型或通道 | 更新 `runtime/notetofilm_cli/data/models.json` 与 `configs/` 样例；能力按供应商文档、网关接受的请求、适配器已实现的字段、实测结果四层记录，未测的组合写明未测；协议变化同步[通道配置说明](company-protocols.md) |
 | 新增依赖 | 放进可选 extra，说明用途；基础命令保持只依赖标准库 |
 | 复用第三方代码或文本 | 在根目录 `THIRD_PARTY_NOTICES.md` 登记来源、协议、位置并附原许可文本；只复用与 GPL-3.0-or-later 兼容的内容 |
 
@@ -99,10 +113,10 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 ## 发版
 
 1. 定版本号。按语义化版本：0.x 阶段新增功能升次版本号，只有修复时升修订号。
-2. 同步修改版本号：`pyproject.toml`、`runtime/notetofilm_local/__init__.py`、`plugin.json`（测试会核对三者一致），以及 README 开头的“CLI 版本为”。
+2. 同步修改版本号：`pyproject.toml`、`runtime/notetofilm_cli/__init__.py`、`plugin.json`（测试会核对三者一致），以及 README 开头的“CLI 版本为”。
 3. 在 `CHANGELOG.md` 把"未发布"改成发布日期。
 4. 运行严格回归。
-5. 发布附件按 CLI 标签存放在 `dist/cli-v<版本>/`。用 `.venv/bin/python scripts/package.py --output "dist/cli-v<版本>/notetofilm-local-<版本>.zip"` 生成源码 ZIP。将扩展名换成 `.tar.gz` 可生成另一种源码包。将本版的 wheel 和 `SHA256SUMS` 放在同一目录。
+5. 发布附件按 CLI 标签存放在 `dist/cli-v<版本>/`。用 `.venv/bin/python scripts/package.py --output "dist/cli-v<版本>/notetofilm-cli-<版本>.zip"` 生成源码 ZIP。将扩展名换成 `.tar.gz` 可生成另一种源码包。将本版的 wheel 和 `SHA256SUMS` 放在同一目录。
 6. 开 PR，等 `cli-regression` 通过后合并。
 7. 打标签。仓库已有的 `v0.2.0`、`v0.3.0` 是 Web 版本，CLI 版本使用 `cli-v<版本>`（如 `cli-v0.3.0`），避免重名。
 8. 在合并提交上重新生成附件，与第 5 步的逐字节比对；一致后建 GitHub Release（标题 `NoteToFilm CLI <版本>`），上传两个源码包、wheel 和 `SHA256SUMS`，先存为草稿核对标签、说明和附件摘要，再公开为 Latest。公开后下载附件，执行 `shasum -a 256 -c SHA256SUMS`。

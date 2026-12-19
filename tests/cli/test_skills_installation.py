@@ -38,8 +38,9 @@ def fixture_source(tmp_path: Path) -> Path:
         shutil.copyfile(ROOT / filename, source / filename)
     for directory in (".agents/skills", "shared", "scripts"):
         shutil.copytree(ROOT / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__"))
-    package = source / "runtime/notetofilm_local"
+    package = source / "runtime/notetofilm_cli"
     package.mkdir(parents=True)
+    shutil.copytree(ROOT / "runtime/notetofilm_local", source / "runtime/notetofilm_local")
     (package / "__init__.py").write_text('__version__ = "0.1.0"\n', encoding="utf-8")
     (package / "__main__.py").write_text("from .cli import main\nraise SystemExit(main())\n", encoding="utf-8")
     (package / "cli.py").write_text(
@@ -61,6 +62,21 @@ class SkillsInstallationTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="ntf-skills-test-")
         self.addCleanup(self.directory.cleanup)
         self.tmp_path = Path(self.directory.name)
+
+    def test_installer_identifies_cli_and_explains_both_component_choices(self):
+        script = ROOT / "scripts/install.py"
+        help_text = subprocess.check_output([sys.executable, str(script), "--help"], text=True)
+        self.assertIn("NoteToFilm CLI", help_text)
+        self.assertNotIn("plugin", help_text.lower())
+        runtime = self.tmp_path / "runtime"
+        missing = subprocess.run([sys.executable, str(script), "--runtime-dir", str(runtime)],
+                                 capture_output=True, text=True)
+        self.assertEqual(missing.returncode, 1)
+        report = json.loads(missing.stdout)
+        self.assertEqual(report["code"], "installation_failed")
+        for flag in ("--runtime-only", "--skills-dir"):
+            self.assertIn(flag, report["message"])
+        self.assertFalse(runtime.exists())
 
     def test_seven_skills_have_valid_metadata_and_self_contained_references(self):
         assert {path.name for path in (ROOT / ".agents/skills").iterdir() if path.is_dir()} == set(NAMES)
@@ -87,13 +103,15 @@ class SkillsInstallationTests(unittest.TestCase):
         manifest = json.loads((ROOT / "plugin.json").read_text())
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
         assert manifest["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
-        assert manifest["name"] == project["name"] == "notetofilm-local"
+        assert manifest["name"] == project["name"] == "notetofilm-cli"
         assert manifest["version"] == project["version"]
-        from notetofilm_local import __version__
+        from notetofilm_cli import __version__
         assert __version__ == project["version"]
         assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
         assert not {"skills", "interface", "mcpServers"}.intersection(manifest)
         interface = manifest["extensions"]["com.openai"]["interface"]
+        self.assertEqual(interface["displayName"], "NoteToFilm CLI")
+        self.assertEqual(project["scripts"]["ntf"], "notetofilm_cli.cli:main")
         assert 0 < len(interface["shortDescription"]) <= 30
         assert isinstance(interface["capabilities"], list)
 
@@ -136,6 +154,64 @@ class SkillsInstallationTests(unittest.TestCase):
         assert not (base / "runtime").exists()
         assert not (base / "skills/notetofilm-workflow").exists()
 
+    def test_upgrade_recognizes_previous_plugin_id_and_refreshes_all_skill_locators(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "installation"
+        first = run_install(source, base)
+        self.assertEqual(first.returncode, 0, first.stdout)
+        markers = [base / "runtime/installation.json"] + [
+            base / "skills" / name / "agents/notetofilm-install.json" for name in NAMES]
+        for marker in markers:
+            data = json.loads(marker.read_text())
+            data["plugin"] = "notetofilm-local"
+            marker.write_text(json.dumps(data))
+        self.assertEqual(run_install(source, base).returncode, 1)
+        result = run_install(source, base, "--upgrade")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for marker in markers:
+            self.assertEqual(json.loads(marker.read_text())["plugin"], "notetofilm-cli")
+        for name in NAMES:
+            ref = (base / "skills" / name / "references/runtime.md").read_text()
+            locator = json.loads(ref.split("```json\n", 1)[1].split("\n```", 1)[0])
+            self.assertEqual(locator["plugin"], "notetofilm-cli")
+            self.assertEqual(locator["python_module_argv"][-1], "notetofilm_cli")
+
+    @unittest.skipIf(os.name == "nt", "POSIX legacy launcher")
+    def test_previous_code_only_install_rolls_back_then_migrates_in_place(self):
+        source = fixture_source(self.tmp_path)
+        runtime = self.tmp_path / "runtime"
+        args = [sys.executable, str(source / "scripts/install.py"), "--runtime-only", "--runtime-dir", str(runtime)]
+        installed = json.loads(subprocess.check_output(args))
+        marker = runtime / "installation.json"
+        record = json.loads(marker.read_text())
+        record["plugin"] = "notetofilm-local"
+        marker.write_text(json.dumps(record))
+        launcher = Path(installed["ntf_command"])
+        launcher.write_text(launcher.read_text().replace("notetofilm_cli", "notetofilm_local"))
+        # 还原旧安装的单一实现目录和旧元数据，保留原启动器。
+        purelib = Path(json.loads(subprocess.check_output([*installed["python_module_argv"], "install-info"]))["package"]).parent
+        shutil.rmtree(purelib / "notetofilm_local")
+        (purelib / "notetofilm_cli").rename(purelib / "notetofilm_local")
+        metadata, = purelib.glob("notetofilm_cli-*.dist-info")
+        metadata.rename(metadata.with_name(metadata.name.replace("notetofilm_cli", "notetofilm_local")))
+        before = subprocess.check_output([launcher, "install-info"])
+        code = source / "runtime/notetofilm_cli/cli.py"
+        good = code.read_text()
+        code.write_text("raise RuntimeError('failed startup')")
+        upgrade = [*args, "--upgrade", "--code-only"]
+        self.assertEqual(subprocess.run(upgrade, capture_output=True).returncode, 1)
+        self.assertEqual(json.loads(marker.read_text()), record)
+        self.assertEqual(subprocess.check_output([launcher, "install-info"]), before)
+        self.assertFalse((purelib / "notetofilm_cli").exists())
+        code.write_text(good)
+        result = json.loads(subprocess.check_output(upgrade))
+        self.assertEqual(result["plugin"], "notetofilm-cli")
+        self.assertEqual(json.loads(marker.read_text())["plugin"], "notetofilm-cli")
+        self.assertFalse(list(purelib.glob("notetofilm_local-*.dist-info")))
+        self.assertTrue((Path(result["backup"]) / "notetofilm_local/cli.py").is_file())
+        self.assertEqual(subprocess.check_output([launcher, "install-info"]),
+                         subprocess.check_output([*result["python_module_argv"], "install-info"]))
+
     @unittest.skipIf(os.name == 'nt', 'POSIX launcher test')
     def test_runtime_only_installs_one_entry_without_skill_registration(self):
         source = fixture_source(self.tmp_path)
@@ -147,10 +223,82 @@ class SkillsInstallationTests(unittest.TestCase):
         self.assertEqual(info['skills'],[])
         self.assertIsNone(info['skills_dir'])
         self.assertEqual(info['client_registration'],'none')
+        self.assertNotIn('bin_command', info)
         shutil.rmtree(source)
         result = subprocess.run([info['ntf_command'],'install-info'],cwd=self.tmp_path,capture_output=True,text=True)
         self.assertEqual(result.returncode,0)
         self.assertTrue(json.loads(result.stdout)['fixture'])
+
+    def test_bin_dir_rejects_collisions_before_mutating_installation(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "new installation"
+        folder = self.tmp_path / "commands"
+        folder.mkdir()
+        command = folder / ("ntf.cmd" if os.name == "nt" else "ntf")
+        command.write_text("unrelated")
+        for flags in ((), ("--upgrade",)):
+            result = run_install(source, base, "--bin-dir", str(folder), *flags)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("--bin-dir", json.loads(result.stdout)["message"])
+            self.assertEqual(command.read_text(), "unrelated")
+            self.assertFalse(base.exists())
+        if os.name != "nt":
+            command.unlink()
+            command.symlink_to("missing-other-command")
+            result = run_install(source, base, "--bin-dir", str(folder))
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(os.readlink(command), "missing-other-command")
+            self.assertFalse(base.exists())
+
+    def test_shortcut_upgrade_preserves_other_commands(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "NTF installation"
+        folder = self.tmp_path / "user bin"
+        flags = ("--bin-dir", str(folder))
+        first = run_install(source, base, *flags)
+        self.assertEqual(first.returncode, 0, first.stdout)
+        command = Path(json.loads(first.stdout)["bin_command"])
+        self.assertTrue(command.is_file())
+        other = folder / "another"
+        other.write_text("preserve")
+        for options in (flags, ()):
+            result = run_install(source, base, "--upgrade", *options)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(other.read_text(), "preserve")
+            self.assertTrue(command.is_file())
+            if os.name != "nt":
+                self.assertTrue(command.samefile(json.loads(result.stdout)["ntf_command"]))
+
+    def test_bin_dir_must_be_separate_from_managed_files(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "destination"
+        for folder in (source / "commands", base / "skills", base / "runtime" / "venv" / "bin"):
+            result = run_install(source, base, "--bin-dir", str(folder))
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertFalse(folder.exists())
+            self.assertFalse(base.exists())
+
+    def test_failed_shortcut_creation_restores_both_upgrade_modes(self):
+        source = fixture_source(self.tmp_path)
+        runtime = self.tmp_path / "old runtime"
+        args = [sys.executable, str(source / "scripts/install.py"), "--runtime-only", "--runtime-dir", str(runtime)]
+        installed = json.loads(subprocess.check_output(args))
+        marker = runtime / "installation.json"
+        saved = marker.read_bytes()
+        original = subprocess.check_output([*installed["python_module_argv"], "install-info"])
+        code = source / "runtime/notetofilm_cli/cli.py"
+        code.write_text(code.read_text().replace('"fixture": True', '"fixture": True, "revision": 2'))
+        blocked = self.tmp_path / "not a directory"
+        blocked.write_text("existing file")
+        for mode in ([], ["--code-only"]):
+            with self.subTest(mode=mode):
+                result = subprocess.run([*args, "--upgrade", *mode, "--bin-dir", str(blocked / "bin")],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(json.loads(result.stdout)["code"], "installation_failed")
+                self.assertEqual(marker.read_bytes(), saved)
+                self.assertEqual(subprocess.check_output([*installed["python_module_argv"], "install-info"]), original)
+                self.assertEqual(blocked.read_text(), "existing file")
 
 
     @unittest.skipIf(os.name == "nt", "This subprocess proof covers POSIX launchers")
@@ -162,7 +310,7 @@ class SkillsInstallationTests(unittest.TestCase):
         assert first.returncode == 0, first.stdout + first.stderr
         command = json.loads(first.stdout)["ntf_command"]
         prior = (base / "skills/notetofilm-workflow/SKILL.md").read_bytes()
-        (source / "runtime/notetofilm_local/cli.py").write_text('raise RuntimeError("fixture startup failure")\n')
+        (source / "runtime/notetofilm_cli/cli.py").write_text('raise RuntimeError("fixture startup failure")\n')
         changed = source / ".agents/skills/notetofilm-workflow/SKILL.md"
         changed.write_text(changed.read_text() + "\nFixture replacement that must be rolled back.\n")
         failed = run_install(source, base, "--upgrade")
@@ -187,15 +335,15 @@ class SkillsInstallationTests(unittest.TestCase):
         assert result["status"] == "packaged"
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
-            assert all(name.startswith("notetofilm-local/") for name in names)
+            assert all(name.startswith("notetofilm-cli/") for name in names)
             assert not any(".." in Path(name).parts for name in names)
-            assert "notetofilm-local/plugin.json" in names
-            assert "notetofilm-local/runtime/notetofilm_local/cli.py" in names
-            assert "notetofilm-local/configs/company.example.json" in names
-            assert "notetofilm-local/docs/protocol.md" in names
+            assert "notetofilm-cli/plugin.json" in names
+            assert "notetofilm-cli/runtime/notetofilm_cli/cli.py" in names
+            assert "notetofilm-cli/configs/company.example.json" in names
+            assert "notetofilm-cli/docs/protocol.md" in names
             assert not any(name.endswith(("company-config.json", "/.env")) for name in names)
             assert sum(name.endswith("/SKILL.md") for name in names) == 7
-        with self.assertRaisesRegex(ValueError, "outside"):
+        with self.assertRaisesRegex(ValueError, "dist/"):
             package.build(source, source / "bad.zip")
 
     def test_versioned_dist_archives_match_external_outputs(self):
@@ -204,13 +352,24 @@ class SkillsInstallationTests(unittest.TestCase):
         release = source / "dist" / "cli-v1.2.3"
         for extension in ("zip", "tar.gz"):
             with self.subTest(extension=extension):
-                name = f"notetofilm-local-1.2.3.{extension}"
+                name = f"notetofilm-cli-1.2.3.{extension}"
                 external = self.tmp_path / name
                 archive = release / name
                 package.build(source, external)
                 package.build(source, archive)
                 self.assertEqual(archive.read_bytes(), external.read_bytes())
                 self.assertNotIn(archive, package.included_files(source))
+
+    @unittest.skipIf(os.name == "nt", "POSIX bundle links")
+    def test_binary_size_counts_embedded_library_only_once(self):
+        bundle = self.tmp_path / "runtime"
+        lib = bundle / "framework" / "Python"
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes(b"embedded runtime")
+        (bundle / "Python").symlink_to("framework/Python")
+        (bundle / "library").symlink_to("framework", target_is_directory=True)
+        (bundle / "ntf").write_bytes(b"cli")
+        self.assertEqual(load_script("build_binary").runtime_size(bundle), len(b"embedded runtimecli"))
 
     def test_real_package_documents_link_only_to_packaged_files(self):
         output = self.tmp_path / "real.zip"
@@ -256,13 +415,17 @@ class SkillsInstallationTests(unittest.TestCase):
         environment=(runtime/'venv/pyvenv.cfg').read_bytes()
         dependency=runtime/'venv/preserved-dependency.txt';dependency.write_text('existing dependency')
         private=runtime/'settings.private.json';private.write_text('LOCAL_TEST_PRIVATE_CONFIGURATION')
-        code=source/'runtime/notetofilm_local/cli.py'
+        code=source/'runtime/notetofilm_cli/cli.py'
         code.write_text(code.read_text().replace('"fixture": True','"fixture": True, "revision": 2'))
-        upgraded=subprocess.run(base_args+['--upgrade','--code-only'],capture_output=True,text=True)
+        upgraded=subprocess.run(base_args+['--upgrade','--code-only','--bin-dir',str(self.tmp_path/'bin')],
+                                capture_output=True,text=True)
         self.assertEqual(upgraded.returncode,0,upgraded.stdout+upgraded.stderr)
         report=json.loads(upgraded.stdout)
+        self.assertTrue(Path(report['bin_command']).is_file())
+        self.assertEqual(subprocess.check_output([report['bin_command'],'install-info']),
+                         subprocess.check_output([*report['python_module_argv'],'install-info']))
         self.assertTrue(report['environment_reused']);self.assertFalse(report['dependencies_changed'])
-        self.assertTrue((Path(report['backup'])/'notetofilm_local/cli.py').is_file())
+        self.assertTrue((Path(report['backup'])/'notetofilm_cli/cli.py').is_file())
         self.assertEqual(Path(command).read_bytes(),launcher)
         self.assertEqual((runtime/'venv/pyvenv.cfg').read_bytes(),environment)
         self.assertEqual(dependency.read_text(),'existing dependency')
@@ -271,6 +434,26 @@ class SkillsInstallationTests(unittest.TestCase):
         check=subprocess.run([command,'install-info'],cwd=self.tmp_path,capture_output=True,text=True,check=True)
         self.assertEqual(json.loads(check.stdout)['revision'],2)
 
+    def test_code_only_upgrade_checks_the_web_interface_and_rolls_back(self):
+        source = fixture_source(self.tmp_path)
+        runtime = self.tmp_path / "runtime"
+        args = [sys.executable, str(source / "scripts/install.py"), "--runtime-only", "--runtime-dir", str(runtime)]
+        first = json.loads(subprocess.check_output(args))
+        python = first["python_module_argv"][0]
+        purelib = subprocess.check_output([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                                         text=True).strip()
+        incomplete = Path(purelib) / "playwright"
+        incomplete.mkdir()
+        (incomplete / "__init__.py").write_text("")
+        marker = runtime / "installation.json"
+        marker.write_text(json.dumps({**json.loads(marker.read_text()), "with_web": True}))
+        before = marker.read_bytes()
+        updated = subprocess.run(args + ["--upgrade", "--code-only"], capture_output=True, text=True)
+        self.assertEqual(updated.returncode, 1)
+        self.assertIn("Playwright", json.loads(updated.stdout)["message"])
+        self.assertEqual(marker.read_bytes(), before)
+        self.assertTrue(json.loads(subprocess.check_output([python, "-I", "-m", "notetofilm_cli"]))["fixture"])
+
     @unittest.skipIf(os.name == 'nt', 'POSIX runtime rollback proof')
     def test_failed_code_only_upgrade_restores_package_and_installation_record(self):
         source=fixture_source(self.tmp_path);runtime=self.tmp_path/'runtime'
@@ -278,7 +461,7 @@ class SkillsInstallationTests(unittest.TestCase):
         first=subprocess.run(args,capture_output=True,text=True,check=True)
         command=json.loads(first.stdout)['ntf_command']
         marker=(runtime/'installation.json').read_bytes()
-        (source/'runtime/notetofilm_local/cli.py').write_text('raise RuntimeError("fixture startup failure")\n')
+        (source/'runtime/notetofilm_cli/cli.py').write_text('raise RuntimeError("fixture startup failure")\n')
         failed=subprocess.run(args+['--upgrade','--code-only'],capture_output=True,text=True)
         self.assertEqual(failed.returncode,1)
         self.assertEqual((runtime/'installation.json').read_bytes(),marker)
@@ -288,8 +471,8 @@ class SkillsInstallationTests(unittest.TestCase):
     def test_nested_private_files_are_excluded_from_package_and_install_copy(self):
         source = fixture_source(self.tmp_path)
         private_paths = ('docs/gateway.private.json', '.agents/skills/notetofilm-compose/references/route.local.json',
-                         'runtime/notetofilm_local/credentials.json', 'docs/private/options.json',
-                         'runtime/notetofilm_local/token.key', '.agents/skills/notetofilm-direct/.env.test')
+                         'runtime/notetofilm_cli/credentials.json', 'docs/private/options.json',
+                         'runtime/notetofilm_cli/token.key', '.agents/skills/notetofilm-direct/.env.test')
         for name in private_paths:
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)

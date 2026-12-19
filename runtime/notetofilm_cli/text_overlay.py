@@ -33,7 +33,8 @@ def _font(root, settings):
     try:
         from PIL import ImageFont
     except ImportError:
-        raise NTFError('text_dependency_missing', 'Pillow text rendering requires the render extra from the selected local plugin source; alternatively use an FFmpeg build with the subtitles filter for captions.') from None
+        raise NTFError('text_dependency_missing', '当前 NoteToFilm CLI 环境缺少 Pillow。请用安装器加 --with-render，'
+                       '或在当前 Python 环境安装 render 可选依赖。仅烧录字幕时也可用带 subtitles 滤镜的 FFmpeg。') from None
     value = settings.get('subtitle_font_file')
     if not value:
         raise NTFError('text_font_required', 'Set output.subtitle_font_file to an available font file; choose a font containing the characters used in captions and labels.')

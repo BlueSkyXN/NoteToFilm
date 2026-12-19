@@ -10,8 +10,8 @@ import subprocess
 import tempfile
 import unittest
 
-from notetofilm_local.compose import compose
-from notetofilm_local.errors import NTFError
+from notetofilm_cli.compose import compose
+from notetofilm_cli.errors import NTFError
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
@@ -177,9 +177,9 @@ class VideoEditingTests(unittest.TestCase):
         self.assertEqual(error.exception.code,'transition_text_overlap')
 
     def test_measured_timing_and_workflow_keep_transition_windows(self):
-        from notetofilm_local.project import init_project
-        from notetofilm_local.timing import narration_timing
-        from notetofilm_local.workflow import make_plan, action_request
+        from notetofilm_cli.project import init_project
+        from notetofilm_cli.timing import narration_timing
+        from notetofilm_cli.workflow import make_plan, action_request
         project=init_project(self.output/'project')
         asset=project.import_asset(self.source)
         scenes=[]

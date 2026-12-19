@@ -18,7 +18,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'runtime'))
-from notetofilm_local import review_server as review
+from notetofilm_cli import review_server as review
 
 
 class ReviewServerTests(unittest.TestCase):

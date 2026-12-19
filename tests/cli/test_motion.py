@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import unittest
 
-from notetofilm_local.errors import NTFError
-from notetofilm_local.media import probe
-from notetofilm_local.motion import motion_project, plan_motion
-from notetofilm_local.motion_render import Image, ImageDraw, MotionFrames
-from notetofilm_local.project import init_project
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.media import probe
+from notetofilm_cli.motion import motion_project, plan_motion
+from notetofilm_cli.motion_render import Image, ImageDraw, MotionFrames
+from notetofilm_cli.project import init_project
 
 
 @unittest.skipUnless(Image and shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Pillow and FFmpeg required')

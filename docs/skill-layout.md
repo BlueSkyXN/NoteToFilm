@@ -108,7 +108,7 @@ NoteToFilm/
 │   └── commands.md
 ├── scripts/sync_skill_references.py
 ├── scripts/build_binary.py       # 构建 dist/ntf
-└── runtime/notetofilm_local/      # ntf 执行代码
+└── runtime/notetofilm_cli/      # ntf 执行代码
     ├── config.py                 # 路由解析与连接来源（环境变量、.env、Codex 配置）
     ├── trace.py                 # 从历史合成定位镜头与输入
     ├── inspection.py             # inspect 媒体探测与 --scan
@@ -161,8 +161,8 @@ NoteToFilm 当前形态是 CLI（`ntf`）加 Skill；Web 工作台暂不维护�
 | 位置 | 职责 | 依赖 |
 |---|---|---|
 | `.agents/skills/` | Agent 的阶段选择和制作方法 | 客户端工具与实际 `ntf` 入口 |
-| `scripts/ntf.py` | 从源码启动命令 | `runtime/notetofilm_local/` |
-| `runtime/notetofilm_local/` | 项目状态、媒体适配、处理与交付 | 标准库、按功能选用的媒体依赖 |
+| `scripts/ntf.py` | 从源码启动命令 | `runtime/notetofilm_cli/` |
+| `runtime/notetofilm_cli/` | 项目状态、媒体适配、处理与交付 | 标准库、按功能选用的媒体依赖 |
 | `shared/` | 三份公共运行说明的维护源 | 同步生成各 Skill 的自包含引用 |
 | `scripts/install.py` | 独立运行环境与七个技能的安装 | 根目录 `pyproject.toml`、`plugin.json` 和正式源码 |
 | `scripts/package.py` | CLI 与 Skill 源码包 | 显式组件清单 |

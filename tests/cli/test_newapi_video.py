@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import patch
 from urllib.error import URLError
 
-from notetofilm_local.adapters import get_adapter
-from notetofilm_local.capabilities import check_request
-from notetofilm_local.config import default_config, load_config, resolve_route
-from notetofilm_local.errors import NTFError
-from notetofilm_local.project import init_project
-from notetofilm_local.runner import run
-from notetofilm_local.workflow import save_plan
+from notetofilm_cli.adapters import get_adapter
+from notetofilm_cli.capabilities import check_request
+from notetofilm_cli.config import default_config, load_config, resolve_route
+from notetofilm_cli.errors import NTFError
+from notetofilm_cli.project import init_project
+from notetofilm_cli.runner import run
+from notetofilm_cli.workflow import save_plan
 from test_company_protocols import MockHTTP, PNG, VIDEO_CONTAINER_FIXTURE
 
 
@@ -189,10 +189,10 @@ class NewAPIVideoTests(unittest.TestCase):
         def factory(route):
             seen.append(route)
             return adapter
-        with patch("notetofilm_local.adapters.get_adapter", side_effect=factory):
+        with patch("notetofilm_cli.adapters.get_adapter", side_effect=factory):
             self.assertEqual(run(project, self.config)["actions"][0]["status"], "submitted")
             self.assertEqual(run(project, self.config)["actions"][0]["status"], "waiting_download")
-            with patch("notetofilm_local.media.probe", return_value={"kind": "video", "duration_seconds": 4.042,
+            with patch("notetofilm_cli.media.probe", return_value={"kind": "video", "duration_seconds": 4.042,
                        "width": 864, "height": 496, "has_audio": False}):
                 recovered = run(project, {"routes": {}, "connections": {}})
             self.assertTrue(recovered["complete"])
