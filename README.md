@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.14.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.15.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -185,6 +185,17 @@ ntf diff PROJECT --from OLD --to NEW --expect-scene s03
 只想核对现有视频时，无需建项目。用 `ntf proxy film.mp4 --width 960 --output review/proxy.mp4` 做全片小样。怀疑某处闪了一帧或短暂断音时，可用 `ntf inspect film.mp4 --anomalies` 定位，再按建议区间用 `ntf clip` 截取带前后动作的短片。两个导出命令都保留原片并另存时间映射。详见[从异常时段截取复查片段](docs/tutorial.md#从异常时段截取复查片段)。
 
 长片可用 `ntf sheet film.mp4 --adaptive --budget 48 --output overview` 选取最多 48 个不同的源帧。图解中的节点、状态灯或数字变化很小，试用 `ntf sheet film.mp4 --changes --output details` 查看全景位置和前后放大图。已知某处应当出现什么时，用 `--events` 核对指定时点，即使那里没有检测到变化。需要 `render`，用法见[审片示例](docs/tutorial.md#4-看出片子哪里不对)。
+
+### 查看工程占用与清理临时文件
+
+```sh
+ntf storage PROJECT
+ntf clean PROJECT --render ID
+```
+
+第一条按用途统计文件大小，第二条只预览指定合成版本的清理清单。用 `ntf trace PROJECT` 查合成 ID。核对候选路径和项目外引用后，需要删除时再执行 `ntf clean PROJECT --render ID --apply`。省略 `--render ID` 时检查整个工程。
+
+新成片成功登记后默认移除本次合成的临时片段和拼接列表，保留成片、分轨、字幕、时间表、输入快照和返修缓存。需要保留调试文件时在 `compose` 或 `run` 后加 `--keep-intermediates`。具体范围见[命令说明](shared/commands.md)。
 
 ## 开发、验证与打包
 

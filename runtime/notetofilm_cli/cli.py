@@ -81,6 +81,13 @@ def parser():
     check.add_argument("project")
     check.add_argument("--manifest", help="按合成规则检查指定清单和时间安排，不登记预排")
     check.add_argument("--portable", action="store_true", help="移交前核对历史输入、交付文件和可编辑源文件")
+    storage = commands.add_parser("storage", help="按用途和合成版本统计工程文件的逻辑大小")
+    storage.add_argument("project")
+    storage.add_argument("--files", action="store_true", help="列出每个普通文件的相对路径、类别和字节数")
+    clean = commands.add_parser("clean", allow_abbrev=False, help="预览已完成合成的临时文件，默认只读")
+    clean.add_argument("project")
+    clean.add_argument("--render", metavar="ID", help="只检查指定的合成版本")
+    clean.add_argument("--apply", action="store_true", help="重新核对并删除符合条件的临时文件")
     impact = commands.add_parser("impact", help="只读查看哪些动作可以沿用、需要重做或有待处理")
     impact.add_argument("project")
     impact.add_argument("--storyboard", action="store_true", help="按当前分镜推演标准计划，保留已存计划")
@@ -100,6 +107,7 @@ def parser():
     run = commands.add_parser("run", help="Execute ready work or resume recorded tasks")
     run.add_argument("project")
     run.add_argument("--action")
+    run.add_argument("--keep-intermediates", action="store_true", help="保留本次成功合成的临时文件用于调试")
     run.add_argument("--reuse-from", metavar="ID", help="为 --action 指定的合成动作复用某版镜头片段")
     run.add_argument("--config")
     run.add_argument("--connections-file")
@@ -137,6 +145,7 @@ def parser():
     compose.add_argument("project")
     compose.add_argument("--manifest", required=True)
     compose.add_argument("--plan-only", action="store_true")
+    compose.add_argument("--keep-intermediates", action="store_true", help="保留本次成功合成的临时文件用于调试")
     compose.add_argument("--reuse-from", metavar="ID", help="校验并复用指定版本的镜头或画面片段")
     compose.add_argument("--stems", action="store_true", help="另存旁白轨和每层背景声为 WAV，用于分层量电平")
     motion = commands.add_parser('motion', help='从参数化图层、关键帧和路径生成项目动效素材')
@@ -443,6 +452,12 @@ def dispatch(args):
         from .project_check import check_project
         return check_project(args.project, manifest=args.manifest, portable=args.portable)
     project = Project(args.project)
+    if args.command == "storage":
+        from .storage import storage_project
+        return storage_project(project, details=args.files)
+    if args.command == "clean":
+        from .storage import clean_project
+        return clean_project(project, render_id=args.render, apply=args.apply)
     if args.command == "impact":
         from .workflow import impact_project
         return impact_project(project, storyboard=args.storyboard)
@@ -533,7 +548,8 @@ def dispatch(args):
             return run(project, config, args.action, args.wait_seconds, args.retry, args.force,
                        kind=args.kind, scene_ids=args.scene_ids, poll_only=args.poll_only,
                        submit_only=args.submit_only, max_new_actions=args.max_new_actions,
-                       stop_on_error=args.stop_on_error, reuse_from=args.reuse_from)
+                       stop_on_error=args.stop_on_error, reuse_from=args.reuse_from,
+                       keep_intermediates=args.keep_intermediates)
     if args.command == "select":
         selected = project.select(args.slot, args.asset_ids)
         selected["state"] = status(project)
@@ -556,7 +572,8 @@ def dispatch(args):
         if args.stems and args.plan_only:
             raise NTFError('compose_parameters', '--stems 需要渲染出成片；不要和 --plan-only 同时使用。')
         return compose_project(project, read_json(args.manifest), render=not args.plan_only,
-                               stems=args.stems, manifest_path=args.manifest, reuse_from=args.reuse_from)
+                               stems=args.stems, manifest_path=args.manifest, reuse_from=args.reuse_from,
+                               keep_intermediates=args.keep_intermediates)
     if args.command == 'motion':
         from .motion import motion_project
         return motion_project(project, read_json(args.manifest), scene_ids=args.scene_ids, stage=args.stage,

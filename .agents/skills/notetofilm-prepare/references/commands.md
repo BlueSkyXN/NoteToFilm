@@ -20,6 +20,9 @@
 | 给代码动画页面导出镜头窗口与逐词时间 | `ntf timing PROJECT --apply --js animation/film/film-timing.js` |
 | 看当前可执行项 | `ntf ready PROJECT` |
 | 只读核对工程，可附带合成清单或检查移交文件 | `ntf check PROJECT [--manifest FILE] [--portable]` |
+| 按用途、版本和执行尝试查看文件大小 | `ntf storage PROJECT [--files]` |
+| 预览可清理的合成临时文件 | `ntf clean PROJECT [--render ID]` |
+| 删除指定版本符合条件的临时文件 | `ntf clean PROJECT --render ID --apply` |
 | 预判改稿影响和可复用动作 | `ntf impact PROJECT [--storyboard]` |
 | 比较两版镜头、声音、字幕和全片设置 | `ntf diff PROJECT --from OLD --to NEW [--expect-scene ID]` |
 | 预判新清单的变化与片段复用情况 | `ntf diff PROJECT --from OLD --manifest FILE` |
@@ -114,6 +117,22 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 移交工程前可加 `--portable`。它检查来源索引中明确的本地路径、制作请求、页面入口、配乐脚本、显式字体文件、项目内清单、历史素材和字幕、交付文件与分轨。可用旧文件摘要时核对内容，旧版缺少交付摘要会提示 `unverified_render`。移交检查要求保留历史输入快照和被引用的文件，允许省去可重建的镜头缓存。另查页面内部资源、脚本动态加载的文件、外部链接、系统字体和使用授权。检查只读，不打包或上传。
 
 从 `issues` 读取 `file`、`path`、`severity`、`code`、`message`、`details`。先修正错误再复查，引用或时间计算受阻时，依赖它的后续检查可能尚未执行。`summary` 汇总错误和提醒。有错误时退出码为 2，仅有提醒时为 0。例如 `output.widht` 会提示改为 `width`。同轨字幕重叠会给出 `subtitle_overlap` 提醒和秒数，转场导致两镜旁白字幕冲突仍会报错。旧版缺少输入快照时可继续按时间表追溯。
+
+## 工程占用和合成临时文件 · storage、clean
+
+`ntf storage PROJECT` 只读统计普通文件的数量和逻辑字节数。加 `--files` 后，`entries` 逐项列出相对路径、类别和大小。文件系统共享数据块、硬链接和压缩会影响实际磁盘空间。`skipped` 列出未计入的符号链接和特殊文件。
+
+- `categories` 分列原始材料 `sources`、素材 `assets`、交付文件 `delivery`、记录 `records`、有索引的镜头片段 `cache`、旧版未索引片段 `unindexed_segments`、可清理文件 `temporary`、需保留的临时文件 `protected`、尝试目录 `attempts`、其余工作文件 `work` 和 `other`。只列非空类别。
+- `renders` 按合成目录汇总。`attempts` 另按尝试 ID 汇总 `work/<ID>/` 和 `assets/<类型>/<ID>/`，`current` 表示当前动作仍指向这次尝试。这两组是同一批文件的不同统计口径，不能和分类合计相加。
+- `cleanable_files` 和 `cleanable_bytes` 只计符合清理条件的文件。先看 `protected`、`blocked_renders` 和 `unreadable_records` 中的位置和原因。
+
+`ntf clean PROJECT` 默认只预览，`candidates` 列出相对路径和逻辑字节数。用 `--render ID` 指定单个版本，省略时覆盖所有登记版本。检查页面、外部脚本和其他工程是否还要用这些文件。用户确认删除范围后，在同一命令上加 `--apply`，命令重新扫描并直接删除符合条件的文件。同一工程的写操作串行执行。
+
+只从已完成的合成中识别时间表对应的单段画面、拼接列表、转场拼接片、双音轨处理中的临时 WAV，以及叠字或内封字幕前的临时 MP4。工程记录、输入快照、编辑清单和请求中仍引用的路径会保留。旧版无交付摘要时按登记记录、成片大小、镜头窗口、文件名和修改时间核对。无法从记录推断动态加载或项目外的引用。素材、工作目录、交付分轨、镜头缓存、预排和未登记的合成都不清理。
+
+`--apply` 返回 `removed_files`、`removed_bytes` 和 `issues`。执行期间文件变化、删除失败、引用记录不可读或指定版本无法核对时，检查报告并留意退出码 2。已成功删除的文件不会自动恢复。修正问题后重新预览。
+
+新建合成时，`compose` 和 `run` 在成片与输入快照、时间表及镜头缓存登记成功后移除本次生成的临时文件，结果见 `cleanup` 或 `executed[].cleanup`。清理异常时仍保留已登记成片，查看 `cleanup.issues`。需要调试时加 `--keep-intermediates`，可在排查后再手动清理。预排不产生中间媒体，不能把该选项与 `--plan-only` 同用。
 
 ## 追溯已有合成 · trace
 
