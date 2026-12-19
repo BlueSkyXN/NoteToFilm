@@ -84,6 +84,8 @@
 | `absolute_path`、`missing_edit_source` | 移交时仍有机器专用路径或缺少可编辑源 | 保留工程内的原件、页面、配乐脚本、字体或请求文件，用相对路径引用 |
 | `render_modified`、`history_input_modified`、`missing_history_input` | 交付文件、快照或历史素材被覆盖或遗失 | 按对应版本找回原文件，以新路径保存修订素材 |
 | `cache_parameters` | 容量为负，或直接执行了没有目标容量的回收 | 先用 `ntf cache PROJECT --max-bytes N` 预览，确认后再加 `--apply` |
+| `flac_unavailable`（合成提示） | 当前 FFmpeg 缺少 FLAC 读写支持，新声音缓存使用 WAV | 本次成片可继续使用。要缩小后续缓存，请换用支持 FLAC 编解码和封装的 FFmpeg |
+| `cache_format` | 待登记的镜头片段扩展名异常 | 检查当前 CLI 版本和本次合成的临时片段，保留原件并重新合成 |
 | `cache_directory`、`cache_changed` | 共享目录指向链接，或共用文件在合成期间发生变化 | 核对工程内的 `cache/segments/` 和 `ntf cache PROJECT`，停止其他写入后再合成 |
 | `storage_invalid`、`storage_unreadable` | 工程记录、目录或权限不足以盘点 | 检查读取权限和工程文件，运行 `ntf check PROJECT` |
 | `storage_render_missing` | 指定的合成 ID 不在工程里 | 用 `ntf trace PROJECT` 找到需要检查的版本 |

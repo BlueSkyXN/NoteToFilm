@@ -27,7 +27,7 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 
 局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。看 `reuse.picture` 和 `reuse.audio` 区分单独沿用的画面或声音。只调原声音量时，复查混音轨和独立原声轨。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。对照新旧窗口复查转场、后续镜头和全片混音。
 
-排查编码、混音或烧字时，可在 `compose` 或 `run` 中加 `--keep-intermediates`。正常合成在成功登记后移除当次临时文件，保留返修片段和交付分轨。查看占用用 `ntf storage PROJECT --files`，整理旧版先用 `ntf clean PROJECT --render ID` 预览。
+排查编码、混音或烧字时，可在 `compose` 或 `run` 中加 `--keep-intermediates`。正常合成在成功登记后移除当次临时文件，保留返修片段和交付分轨。旧 WAV 缓存可以直接和新 FLAC 混用。需要给剪辑师分轨时，用 `--stems` 导出 WAV。用 `ntf storage PROJECT --files` 查看占用，整理旧版先用 `ntf clean PROJECT --render ID` 预览。
 
 ## 交付
 
