@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.12.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.13.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -114,7 +114,7 @@ python3 scripts/install.py \
 | 需要的功能 | 安装器选项 | Python extra |
 |---|---|---|
 | Edge TTS 联网配音 | `--with-audio` | `[audio]` |
-| JPEG 联系表、图层动效和 Pillow 文字处理 | `--with-render` | `[render]` |
+| JPEG 联系表、逐帧异常定位、图层动效和 Pillow 文字处理 | `--with-render` | `[render]` |
 | 网页动画逐帧渲染 | `--with-web` | `[web]` |
 
 `--with-web` 安装 Playwright。可使用本机 Chrome，缺少浏览器时用对应环境的 Python 执行 `-m playwright install chromium`。子帧模糊和局部重渲另需 `render`。JSON 和 TOML 使用标准库，YAML 配置需要 `[yaml]`。安装后按需用 `ntf install-info --require-audio --require-render --require-web` 检查。
@@ -173,6 +173,8 @@ ntf routes --config /path/to/routes.json
 分镜驱动的项目改稿后重新 `ntf plan`，用 `ntf ready` 和 `ntf status` 查看受影响动作。已有脚本或素材可直接用 `ntf compose --manifest` 合成，保留编辑入口、时间表和最终文件。只改旁白时复用未受影响的画面。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 
 支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。审片时，Agent 可以用客户端直接查看允许读取的音视频。判断动作和声音的衔接要保留前后过程，横向比较可用 `ntf sheet` 或 `ntf compare` 并排看画面，查冻结、黑场和静音区间可用 `ntf inspect --scan`。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
+
+只想核对现有视频时，无需建项目。用 `ntf proxy film.mp4 --width 960 --output review/proxy.mp4` 做全片小样。怀疑某处闪了一帧或短暂断音时，可用 `ntf inspect film.mp4 --anomalies` 定位，再按建议区间用 `ntf clip` 截取带前后动作的短片。两个导出命令都保留原片并另存时间映射。详见[从异常时段截取复查片段](docs/tutorial.md#从异常时段截取复查片段)。
 
 长片可用 `ntf sheet film.mp4 --adaptive --budget 48 --output overview` 选取最多 48 个不同的源帧。图解中的节点、状态灯或数字变化很小，试用 `ntf sheet film.mp4 --changes --output details` 查看全景位置和前后放大图。已知某处应当出现什么时，用 `--events` 核对指定时点，即使那里没有检测到变化。需要 `render`，用法见[审片示例](docs/tutorial.md#4-看出片子哪里不对)。
 

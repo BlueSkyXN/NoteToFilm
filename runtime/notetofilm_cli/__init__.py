@@ -1,3 +1,3 @@
 """NoteToFilm CLI (ntf) manages video projects, media processing and delivery."""
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"

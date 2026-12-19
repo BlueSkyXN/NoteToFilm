@@ -83,6 +83,24 @@ ntf install-info --require-audio --require-render --require-web
 - `ntf sheet FILM --cuts --fps 8 --timeline TIMELINE --output review/cuts` 在每个剪点和转场附近加密抽帧，找空白帧、混帧、接错的物件。
 - 判断配乐是否盖住人声，复听最密集的一句和前后停顿。要找哪一层在抢词，可按 compose Skill 的 `sound-mix.md`「检查」分轨测量。只看电平时，发音和实际听感仍待核实。
 
+### 从异常时段截取复查片段
+
+整片太大，只需要看动作和节奏时，可以先导出一份代理。若要定位转瞬即逝的变化，直接检查原片。下面假设第 12 至 16 秒是可疑区间，按实片替换。
+
+```bash
+ntf proxy FILM --width 960 --output review/proxy.mp4
+ntf inspect FILM --anomalies --start 12 --end 16 --all-streams
+```
+
+例如 `anomalies.items` 中一项的 `review_start_seconds` 为 13.2，`review_end_seconds` 为 14.4。用这两个数保留上下文，若问题在第二条音轨，按报告中的 `stream_index` 选择。下面假设它的文件流索引为 2。
+
+```bash
+ntf clip FILM --start 13.2 --end 14.4 --output review/cut.mp4
+ntf clip FILM --start 13.2 --end 14.4 --audio-only --audio-stream 2 --output review/sound.wav
+```
+
+短片的 0.5 秒对应原片的 13.7 秒。以 `review/cut.mp4.json` 里的 `source_start_seconds` 为准。需要查这一刻的画面来源时，再对原片使用 `ntf trace PROJECT --render ID --at 13.7`。原片不在工程中时，按原片时间直接复看即可。
+
 ### 检查指示灯是否按时变色
 
 不知道指示灯在哪段出现时，第一条命令用最多 48 个源帧找位置。已知只需核对第 2 到 4 秒，可直接使用第二条。没有时间表时省略 `--timeline TIMELINE`。

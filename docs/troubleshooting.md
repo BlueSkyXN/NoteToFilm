@@ -131,6 +131,8 @@
 | `sheet_events` | 事件备稿有误或窗口内没有事件 | 核对 `events[].time` 与当前成片的起止秒数，`crop` 用 0–1 比例，见[示例](tutorial.md#4-看出片子哪里不对) |
 | `sheet_budget` | 指定事件和窗口边界放不下 | 按 `details.required` 调大 `--budget`，超过 600 则分段 |
 | `sheet_too_many_frames`、`review_too_many_samples` | 固定抽帧超过 600 帧或自动扫描超过 18,000 个采样时点 | 降低 `--fps` 或按 `--start`、`--end` 分段。降低输出预算不减少扫描次数 |
+| `review_audio_stream` | 所选文件流不是音轨，或原片没有声音 | 用 `ntf inspect FILE` 核对 `audio_streams[].index`，只需画面时加 `--no-audio` |
+| `review_timing` | 导出文件的帧数、显示时间或声音时长与区间不符 | 先用 `inspect --decode --all-streams` 核对原片，查看错误详情，再检查 FFmpeg 编码和时间基支持 |
 | `review_decode` | 源视频解码不完整、画幅改变或 FFmpeg 缺少输出编码器 | 用 `inspect --decode` 核查，查看 `details.stderr`。画幅改变时分段检查，精简版 FFmpeg 确认支持 ppm |
 
 ## 不算错误、但值得注意

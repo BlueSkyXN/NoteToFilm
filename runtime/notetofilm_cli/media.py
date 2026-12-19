@@ -87,12 +87,13 @@ def probe(path, *, include_streams=False) -> dict:
         "has_audio": bool(audio), "size_bytes": path.stat().st_size,
     }
     if include_streams:
-        # 仅供 inspect 使用，保留登记素材的原有元数据和工作流指纹。
+        # 仅在检查和导出审片素材时展开，保留登记素材的原有元数据和工作流指纹。
         info["video_stream_indices"] = [s["index"] for s in streams if s.get("codec_type") == "video"
                                         and not s.get("disposition", {}).get("attached_pic")]
         info["audio_streams"] = [
             {"index": s["index"], "codec": s.get("codec_name"), "channels": s.get("channels"),
              "sample_rate": _number(s.get("sample_rate")), "duration_seconds": _number(s.get("duration")),
+             "start_seconds": _number(s.get("start_time")),
              "default": bool(s.get("disposition", {}).get("default")),
              "language": s.get("tags", {}).get("language"), "name": s.get("tags", {}).get("handler_name")}
             for s in streams if s.get("codec_type") == "audio"

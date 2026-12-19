@@ -35,6 +35,10 @@
 | 合成并另存旁白轨与每层背景声 | `ntf compose PROJECT --manifest FILE --stems` |
 | 制作参数化动效素材 | `ntf motion PROJECT --manifest FILE [--scene ID]` |
 | 动效预检与压缩预览 | `ntf motion PROJECT --manifest FILE --plan-only` / `--preview-only --preview-time SECONDS` |
+| 截取带声音的审片片段 | `ntf clip FILE --start 12 --end 16 --output review/cut.mp4` |
+| 单独提取一段声音 | `ntf clip FILE --start 12 --end 16 --audio-only --output review/sound.wav` |
+| 制作全片代理视频 | `ntf proxy FILE --width 960 --output review/proxy.mp4` |
+| 定位短暂异常和复查区间 | `ntf inspect FILE --anomalies [--start 12 --end 16] [--all-streams] [--timeline TIMELINE]` |
 | 解码全部音视频流并逐轨验收声音 | `ntf inspect FILE --decode --all-streams --audio-check` |
 | 探测媒体、解码首条画面和音轨并抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
 | 标出冻结、低运动、黑场和静音区间，统计剪点与镜长 | `ntf inspect FILE --scan [--timeline TIMELINE] [--hold 16.5-20] [--low-motion-seconds 1.5]` |
@@ -133,6 +137,16 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
 
+## 本机截片与代理视频 · clip、proxy
+
+两条命令直接读取已有文件，用 FFmpeg 和 ffprobe 在本机处理。无需工程。使用新的输出文件名，媒体和同名追加 `.json` 的映射文件都要留空位。映射含本机路径，向外提供素材前核对授权和分享范围。
+
+- `ntf clip FILE --start S --end E --output review/cut.mp4` 取左闭右开区间，单位为秒。起点非负，终点不超过原片时长，区间至少 1 毫秒。按首条画面的首个显示帧计时。起点在两帧之间时，先显示当时正在播放的帧，仅保留它剩下的显示时间。视频重编码为 H.264。
+- `ntf clip FILE --start S --end E --audio-only --output review/track.m4a` 可从视频或声音文件提取区间音频。M4A 使用 AAC，WAV 使用 16 位 PCM。纯音频输入从所选音轨的起点计时。
+- `ntf proxy FILE --output review/proxy.mp4` 导出整片的 H.264 审阅副本。视频的 `--width` 表示最大宽度，取 16 至 8192 之间的偶数。代理默认 960，截片默认沿用原宽，较小的画面不放大。保留显示比例，编码尺寸对齐到偶数。实际大小看 `source_size_bytes` 和 `output_size_bytes`。
+- 视频默认带首条音轨，原片无音轨时只保留画面。用 `--no-audio` 明确去掉声音，或用 `--audio-stream N` 选取 `inspect` 的 `audio_streams[].index`。例如文件流 0 是视频、1 和 2 是音频时，第二条音轨用 `--audio-stream 2`。导出不带独立字幕轨和章节，已烧入画面的文字仍在。所选音轨若晚起、提前结束或有时间戳空缺，按画面时钟补静音。
+- 从 `cut.mp4.json` 读取 `source_start_seconds`，加上短片内的秒数即为原片时点。整片代理从 0 起算。`frames.first_frame_seconds` 是原始首帧的显示起点，可能更早。导出视频会比对帧数、每帧时间和总时长，`frames.max_drift_seconds` 给出最大显示时间偏差。缩小画面和重新编码可能损失细节，查小字或精确色值时回到原片。
+
 ## 媒体与声音检查 · inspect
 
 `inspect FILE` 的 `audio_streams` 按文件顺序列出音轨的流索引、编码、声道数、采样率、时长和默认标记。流本身未声明时长时该项为 null。首条音轨可能与播放器默认选择不同。
@@ -147,11 +161,27 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `inspect --audio-check` 另给 `audio_balance`：各倍频程能量相对 1 kHz 的分贝数（粉红噪声约为 0），低频（31–125 Hz）和高频（4–8 kHz）偏离常见范围时在 `notes` 里提示。`--drop SECONDS` 可重复，按 `--beat-seconds`（默认 0.5）量重拍前最后半拍比前一小节低多少、重拍比前一小节高多少，写进 `audio_drops`；半拍凹陷不到 4 dB 或重拍没有更响时提示。带 `--output` 时写出 `audio_wave.png`、`audio_spectrum.png`。这些是看不到听感时的线索，不进入 verification。
 
+### 逐帧定位疑点 · inspect --anomalies
+
+`ntf inspect FILE --anomalies` 需要 `render`。按第一条画面的每个显示帧分析，最长边缩到最多 320 像素。可用 `--start S --end E` 限定区间，前后会多读少量画面和声音以辨认边界，只报告与指定区间相交的事件。可加 `--timeline FILE` 对齐镜头，`--all-streams` 将声音分析扩大到全部音轨。
+
+| `anomalies.items[].kind` | 触发线索 |
+|---|---|
+| `black_flash`、`white_flash` | 短暂出现近乎全黑或全白的画面，两侧有别于该状态 |
+| `single_frame`、`brief_return` | 一帧或一小段画面改变后回到接近原状。背景运动时也检查局部单帧亮度突变 |
+| `repeated_frames` | 运动中连续至少 3 帧近似相同，持续 0.09 秒至不足 1 秒。更长停留查 `--scan` |
+| `brightness_jump` | 相邻状态平均亮度相差至少 50 级，量程 0 至 255 |
+| `audio_gap` | 声音中间降到 −55 dB 以下约 30 至 400 毫秒后恢复，`stream_index` 标出文件流 |
+
+短暂闪现和回退的时长上限是 0.25 秒。读取 `start_seconds`、`end_seconds` 看事件本身，`review_start_seconds`、`review_end_seconds` 各多留至多 0.5 秒，适合直接传给 `clip`。`first_frame` 从 0 计数。局部 `regions` 可供 `compare --crop` 使用。结果按时间列出前 100 项，`detected`、`counts` 和 `omitted` 分别给出总数、分类数量和省略数。检查过的画面与音轨见 `analyzed_frames` 和 `audio_stream_indices`。
+
+这些提示不参与 `verification`。剪点、闪光特效和自然语音停顿都可能触发提示。变化很小、对比度低或缺少前后参照时可能漏报，关键动作仍需按原片核对。
+
 ## 取样与局部复查 · sheet、inspect --changes
 
 `sheet` 输出 JPEG 联系表和 `sheet.json`，每格标注实际帧时间。传 `--timeline` 时同时标注镜头 ID，JSON 里列出对应字幕。每次选空目录。默认每秒取 2 帧，单次最多约 600 帧。`--cuts` 单独看剪点或转场前后 `--cut-padding` 秒。`--start`、`--end` 选片内时段，含起点、不含终点。`sheet` 和 `inspect --changes` 都需要 render 依赖中的 Pillow。
 
-`inspect --changes` 在 `changes.items` 列出最多 100 组变化。每组有 `before_seconds`、`after_seconds`、镜头 ID、强变化像素占比、变化块占比和最多三个局部区域 `regions`。每个区域按 `[x, y, 宽, 高]` 给出 0–1 比例，可转成 `compare --crop` 的四个逗号分隔数。要定位同一帧，把 JSON 中完整的秒数传给 `compare --at`，图上的时间已取整到小数点后两位或三位。大面积变化只列前后帧。`--fps`、`--start`、`--end` 在 inspect 中只管变化分析，同时用 `--scan` 仍检查整片。变化提示不参与 `verification`。
+`inspect --changes` 在 `changes.items` 列出最多 100 组变化。每组有 `before_seconds`、`after_seconds`、镜头 ID、强变化像素占比、变化块占比和最多三个局部区域 `regions`。每个区域按 `[x, y, 宽, 高]` 给出 0–1 比例，可转成 `compare --crop` 的四个逗号分隔数。要定位同一帧，把 JSON 中完整的秒数传给 `compare --at`，图上的时间已取整到小数点后两位或三位。大面积变化只列前后帧。`--fps` 只调节 `--changes` 的取样率。`--start` 和 `--end` 同时限制 `--changes` 与 `--anomalies`，组合使用的 `--scan` 仍检查整片。变化提示不参与 `verification`。
 
 按需选下面的方式。自动选帧和事件取帧都能限定时段，和 `--cuts` 分开运行。
 
