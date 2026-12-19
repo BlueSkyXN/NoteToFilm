@@ -122,14 +122,8 @@ def _detail(project, assets, scene, raw, board, at):
     return row
 
 
-def trace_project(project, *, render_id=None, scene_id=None, at=None):
-    state = project.state
-    renders = state.get("renders", {})
-    focused = scene_id is not None or at is not None
-    if render_id is None:
-        if focused:
-            raise NTFError("trace_parameters", "先用 ntf trace PROJECT 列出版本，再用 --render ID 指定要定位的版本。")
-        return {"renders": [_version(project, rid, record) for rid, record in renders.items()]}
+def load_render(project, renders, render_id):
+    """核对登记记录、镜头窗口和快照顺序，允许旧版只保留时间表。"""
     if render_id not in renders:
         raise NTFError("trace_render_missing", "找不到该合成记录，请用 ntf trace PROJECT 核对版本 ID。")
     record = renders[render_id]
@@ -145,17 +139,10 @@ def trace_project(project, *, render_id=None, scene_id=None, at=None):
         raise NTFError("trace_mismatch", str(exc)) from exc
     if registered is not None and windows != registered:
         raise NTFError("trace_mismatch", "时间表与该版登记的镜头窗口不同，请恢复对应的 timeline.json。")
-    if at is not None and (not math.isfinite(at) or at < 0):
-        raise NTFError("trace_parameters", "--at 需要非负、有限的秒数。")
-    selected = [scene for scene in timeline["scenes"]
-                if (scene_id is None or scene["id"] == scene_id) and _active(scene, at)]
-    if not selected:
-        raise NTFError("trace_no_match", "这版时间表没有匹配的镜头，请检查镜头 ID 或秒数，结束时刻不计入该镜头。")
     inputs = path.with_name("inputs.json")
     result["inputs"] = _file(project, str(inputs))
-    result["scenes"] = [_pick(scene, "id", "start_seconds", "end_seconds") for scene in selected]
     if not result["inputs"]["exists"]:
-        return result
+        return result, timeline, None
 
     snapshot = read_json(inputs)
     manifest = snapshot.get("manifest") if isinstance(snapshot, dict) else None
@@ -164,8 +151,29 @@ def trace_project(project, *, render_id=None, scene_id=None, at=None):
         raise NTFError("trace_mismatch", "输入快照与该版镜头顺序不符，请核对 inputs.json 和 timeline.json。")
     if snapshot.get("manifest_path"):
         result["edit_manifest"] = _file(project, snapshot["manifest_path"])
-    if not focused:
+    return result, timeline, snapshot
+
+
+def trace_project(project, *, render_id=None, scene_id=None, at=None):
+    state = project.state
+    renders = state.get("renders", {})
+    focused = scene_id is not None or at is not None
+    if render_id is None:
+        if focused:
+            raise NTFError("trace_parameters", "先用 ntf trace PROJECT 列出版本，再用 --render ID 指定要定位的版本。")
+        return {"renders": [_version(project, rid, record) for rid, record in renders.items()]}
+    result, timeline, snapshot = load_render(project, renders, render_id)
+    if at is not None and (not math.isfinite(at) or at < 0):
+        raise NTFError("trace_parameters", "--at 需要非负、有限的秒数。")
+    selected = [scene for scene in timeline["scenes"]
+                if (scene_id is None or scene["id"] == scene_id) and _active(scene, at)]
+    if not selected:
+        raise NTFError("trace_no_match", "这版时间表没有匹配的镜头，请检查镜头 ID 或秒数，结束时刻不计入该镜头。")
+    result["scenes"] = [_pick(scene, "id", "start_seconds", "end_seconds") for scene in selected]
+    if not focused or snapshot is None:
         return result
+    manifest = snapshot["manifest"]
+    rows = manifest["scenes"]
     raw = {s["id"]: s for s in rows}
     storyboard = snapshot.get("storyboard")
     scenes = storyboard.get("scenes") if isinstance(storyboard, dict) else None

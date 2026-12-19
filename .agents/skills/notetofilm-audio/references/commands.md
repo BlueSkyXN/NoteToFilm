@@ -19,7 +19,10 @@
 | 估算旁白或应用实测片长 | `ntf timing PROJECT --mode estimate` / `ntf timing PROJECT --apply --min-seconds 4 --max-seconds 15 --preserve-planned` |
 | 给代码动画页面导出镜头窗口与逐词时间 | `ntf timing PROJECT --apply --js animation/film/film-timing.js` |
 | 看当前可执行项 | `ntf ready PROJECT` |
-| 只读核对工程，可附带合成清单 | `ntf check PROJECT [--manifest FILE]` |
+| 只读核对工程，可附带合成清单或检查移交文件 | `ntf check PROJECT [--manifest FILE] [--portable]` |
+| 预判改稿影响和可复用动作 | `ntf impact PROJECT [--storyboard]` |
+| 比较两版镜头、声音、字幕和全片设置 | `ntf diff PROJECT --from OLD --to NEW [--expect-scene ID]` |
+| 预判新清单的变化与片段复用情况 | `ntf diff PROJECT --from OLD --manifest FILE` |
 | 看进展与输入变化 | `ntf status PROJECT` |
 | 列出合成版本和预排记录 | `ntf trace PROJECT` |
 | 查一版的镜头及输入快照位置 | `ntf trace PROJECT --render ID` |
@@ -30,7 +33,8 @@
 | 采用指定素材 | `ntf select PROJECT SLOT ASSET_ID` |
 | 单独生成媒体 | `ntf generate PROJECT --request FILE --config FILE` |
 | 单独配音 | `ntf audio PROJECT --text TEXT --voice zh-CN-XiaoxiaoNeural` |
-| 按明确清单合成 | `ntf compose PROJECT --manifest FILE` |
+| 按明确清单合成，可复用已有版本的片段 | `ntf compose PROJECT --manifest FILE [--reuse-from OLD]` |
+| 执行指定的合成动作并复用片段 | `ntf run PROJECT --action film.compose --reuse-from OLD` |
 | 保存预排记录和时间表，跳过编码 | `ntf compose PROJECT --manifest FILE --plan-only` |
 | 合成并另存旁白轨与每层背景声 | `ntf compose PROJECT --manifest FILE --stems` |
 | 制作参数化动效素材 | `ntf motion PROJECT --manifest FILE [--scene ID]` |
@@ -107,6 +111,8 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `ntf check PROJECT --manifest FILE` 另按 `compose` 的规则解析显式清单、探测本机媒体并计算镜头、转场、字幕和背景声窗口。清单路径相对当前工作目录，里面的媒体路径相对工程。通过时 `manifest` 列出镜头数量和预计总时长。要保存预排，请用 `compose --manifest FILE --plan-only`。字体、实际编码和成片解码需另行验证。
 
+移交工程前可加 `--portable`。它检查来源索引中明确的本地路径、制作请求、页面入口、配乐脚本、显式字体文件、项目内清单、历史素材和字幕、交付文件与分轨。可用旧文件摘要时核对内容，旧版缺少交付摘要会提示 `unverified_render`。移交检查要求保留历史输入快照和被引用的文件，允许省去可重建的镜头缓存。另查页面内部资源、脚本动态加载的文件、外部链接、系统字体和使用授权。检查只读，不打包或上传。
+
 从 `issues` 读取 `file`、`path`、`severity`、`code`、`message`、`details`。先修正错误再复查，引用或时间计算受阻时，依赖它的后续检查可能尚未执行。`summary` 汇总错误和提醒。有错误时退出码为 2，仅有提醒时为 0。例如 `output.widht` 会提示改为 `width`。同轨字幕重叠会给出 `subtitle_overlap` 提醒和秒数，转场导致两镜旁白字幕冲突仍会报错。旧版缺少输入快照时可继续按时间表追溯。
 
 ## 追溯已有合成 · trace
@@ -116,6 +122,22 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 - `--render ID` 列出镜头窗口。`inputs` 指向当时的输入快照。若有 `edit_manifest`，它指向当时传给 `compose` 的项目内清单，当前内容可能已经变了。
 - `--scene` 与 `--at` 二选一，均需指定版本。前者列整镜，后者按该版秒数选画面、旁白、背景声和叠字，含起点、不含终点，重叠转场可命中两镜。窗口用全片秒数，`trim_start` 和 `source_end_seconds` 用素材秒数。字幕文件按镜头列出，具体哪句在显示需对照时间表。
 - `exists` 只查当前位置是否有文件，`sha256` 来自合成时的记录。`inputs.exists` 为假时只返回镜头窗口。登记素材可能附带页面、配乐脚本或请求文件位置。只按路径引用时，`source.matched_asset_id` 表示当前登记表里路径和摘要唯一吻合的候选。`source_project`、`source_scene` 取自快照中同 ID 分镜的可选字段，只作追查线索。跨项目来源和页面内部引用要继续查源文件。`status` 用于查看当前任务进度。
+
+## 局部返修 · impact、diff、--reuse-from
+
+`ntf impact PROJECT` 只读推演已存工作流，按当前输入、登记结果和依赖判断动作。加 `--storyboard` 时临时按当前分镜生成标准计划，可在写入 `workflow.json` 前看 `needs_plan` 和将移出的 `removed`。自定义计划用默认方式。两种方式都不写状态、不提交任务。
+
+- `reusable` 列可沿用的动作，`affected` 列其余动作。`ready` 是当前可新执行的动作 ID，执行前还需确认通道和费用。`actions` 给出每项的 `decision`、`reason`、`waiting_for` 和已有素材或版本 ID。
+- `reuse` 可沿用，`run` 需执行，`wait` 先处理上游，`replan` 先更新计划，`select` 需选片，`blocked` 需修正输入。`resume` 用原任务继续，`inspect` 核实已有请求或结果，`manual` 留给人工处理。远端结果不明时先查原任务。
+
+`ntf diff PROJECT --from OLD --to NEW` 按固定镜头 ID 比较两版的输入快照和时间表。用 `--manifest FILE` 替换 `--to NEW`，可只读预排当前清单并检验旧片段。预排版本也可用于比较。缺少输入快照时，改用 `trace` 查看时间窗口。旧记录没有快照摘要时 `verified_snapshot` 为假。
+
+- `added`、`removed`、`reordered` 分列增删和共有镜头的次序变化。`changed` 列镜头字段及其前后值，`storyboard.narration`、`storyboard.speech_text` 是当时的文稿，实际配音看 `audio`。字幕和叠字按镜内秒数比较。`before`、`after` 窗口和 `shifted` 的起点变化使用全片秒数。
+- `--expect-scene s03` 可重复，`unexpected_scenes` 列出其他镜头的直接改动。另看 `shifted`、`global_changes` 和 `global_values`，全片参数和背景声可能影响内容未改的镜头。`review_scenes` 提示新版值得复看的镜头，包含重叠转场的邻镜。范围提示不改变退出码。两版实际像素和声音可再用 `compare`、`inspect` 或直接播放核对。
+
+`ntf compose PROJECT --manifest FILE --reuse-from OLD` 或 `ntf run PROJECT --action film.compose --reuse-from OLD` 指定同一工程中的合成 ID。后者仅适用于明确指定的合成动作，仍遵守原有就绪和重试规则。合成时不与 `--plan-only` 同用。
+
+`reuse.scene` 沿用已合声的镜头，`reuse.picture` 只沿用加独立旁白前的画面段及所需原声，`reuse.rebuild` 从源素材重做，原因见 `reuse.reasons`。预排、旧版无缓存、文件缺失或摘要变化时会重做相应层。即使全部镜头命中，仍会按新时间表完成拼接、转场、字幕、全片混音和最终编码。新版本有独立文件，原版保留。
 
 ## 画面和网页动画 · motion、frames、web-render
 

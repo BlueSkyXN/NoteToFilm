@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.13.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.14.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -170,7 +170,15 @@ ntf routes --config /path/to/routes.json
 
 接手旧片时，先用 `ntf trace PROJECT` 核对合成版本。用 `ntf trace PROJECT --render ID` 看镜头表，加 `--at 12.4` 或 `--scene s03` 追到该版采用的画面、声音和字幕。秒数和镜头 ID 按实片替换。另行剪辑或混音的版本请保留最终时间表和[修改入口](.agents/skills/notetofilm-workflow/references/revision.md)。
 
-分镜驱动的项目改稿后重新 `ntf plan`，用 `ntf ready` 和 `ntf status` 查看受影响动作。已有脚本或素材可直接用 `ntf compose --manifest` 合成，保留编辑入口、时间表和最终文件。只改旁白时复用未受影响的画面。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
+如果只改第三镜的一句旁白，分镜项目可以先用 `ntf impact PROJECT --storyboard` 预判要重做的动作，再重新 `ntf plan`、重配该句。已有剪辑清单时直接修改源清单。用下列命令先比较，再合成，最后核对新版。把 `OLD` 和 `NEW` 换成合成 ID，`s03` 换成实际镜头 ID。
+
+```sh
+ntf diff PROJECT --from OLD --manifest FILE --expect-scene s03
+ntf compose PROJECT --manifest FILE --reuse-from OLD
+ntf diff PROJECT --from OLD --to NEW --expect-scene s03
+```
+
+新声音适合原来的镜头窗口时，可以沿用该镜画面。片长变了还要复查随之后移或提前的切点和音乐。移交工程前用 `ntf check PROJECT --portable` 核对原件和历史版本。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 
 支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。审片时，Agent 可以用客户端直接查看允许读取的音视频。判断动作和声音的衔接要保留前后过程，横向比较可用 `ntf sheet` 或 `ntf compare` 并排看画面，查冻结、黑场和静音区间可用 `ntf inspect --scan`。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
 

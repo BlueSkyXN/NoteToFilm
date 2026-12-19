@@ -81,6 +81,8 @@
 | `missing_narration`、`missing_visual_prompt`、`missing_video_prompt` | `ntf plan` 发现镜头缺必要字段 | 补齐旁白或画面描述，或改用已有素材、静音／原声策略 |
 | `missing_input`、`unknown_asset` | 引用的素材或分镜字段不存在 | 用 `ntf status` 查看实际素材 ID 与镜头 ID |
 | `asset_modified` | 已登记的素材在磁盘上被改动 | 用 `ntf import` 登记新版本，不要直接覆盖文件 |
+| `absolute_path`、`missing_edit_source` | 移交时仍有机器专用路径或缺少可编辑源 | 保留工程内的原件、页面、配乐脚本、字体或请求文件，用相对路径引用 |
+| `render_modified`、`history_input_modified`、`missing_history_input` | 交付文件、快照或历史素材被覆盖或遗失 | 按对应版本找回原文件，以新路径保存修订素材 |
 | `missing_asset`、`missing_render_file` | 素材或该版合成文件缺失 | 按 `issues[].details.source` 找回原文件，核对项目相对路径后重跑 `check` |
 | `missing_snapshot` | 该版缺少输入快照 | 保留时间表，按需从备份恢复同一版的 `inputs.json` |
 | `empty_selection` | 采用时没有指定素材 | 用 `ntf select` 指定实际存在的素材 |
@@ -125,6 +127,8 @@
 
 | code | 原因 | 处理 |
 |---|---|---|
+| `diff_snapshot_missing`、`diff_modified`、`diff_invalid` | 缺少可核对的版本输入或时间表 | 恢复对应的 `inputs.json` 和 `timeline.json`，只有窗口时可用 `trace` |
+| `reuse_render_missing`、`diff_scene_missing` | 基准版或预期镜头 ID 找不到 | 用 `ntf trace PROJECT` 列出版本，再核对该版镜头 ID |
 | `trace_parameters`、`trace_render_missing`、`trace_no_match` | 没有指定正确的版本或时间窗口 | 先用 `ntf trace PROJECT` 核对版本，再加 `--render ID` 对镜头表。结束秒数不属于该镜头 |
 | `trace_timeline_missing`、`trace_input_invalid`、`trace_mismatch` | 时间表缺失，或快照与登记的镜头、素材不匹配 | 恢复同一版本的 `timeline.json` 和 `inputs.json`，不要把当前选片填回历史版本 |
 | `sheet_parameters`、`review_parameters` | 时段、帧率或选帧方式冲突 | 用片内秒数，结束晚于开始。剪点用 `--cuts` 单独看。只按事件取帧时省去 `--fps` |

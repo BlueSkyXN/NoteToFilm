@@ -82,6 +82,12 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 直接合成时，CLI 把项目内清单的相对路径记为快照里的可选 `manifest_path`，供下次查找。旧快照不补写。清单可由脚本生成，外部后期也能改动时间轴，交接还需说明最终文件、相应时间表和实际可编辑的源。见[交接摘记](../.agents/skills/notetofilm-workflow/assets/handoff.template.md)。
 
+### 返修与复用
+
+`impact` 在内存中执行与工作流刷新相同的输入和依赖判断，再列出待选片、待续查等事项。`diff` 用历史快照的素材身份和时间表的实际窗口比较两版。字幕和叠字先换算成镜内秒数，前一镜延长时，后续镜头只报告位置变化。用清单预判时与合成共用预排和缓存检查逻辑。
+
+`--reuse-from` 按固定镜头 ID 查找同一工程的旧片段。第一层匹配实际画面输入、裁切、变速、帧窗口、画幅、帧率和保留的原声。第二层再匹配声音策略、独立旁白、起点和音量。匹配后校验文件摘要，复制到新版本的片段目录。镜头顺序和整片位置可以改变，转场、文字、背景声和全片编码仍按新版执行。移交时 `check --portable` 核对历史输入与交付文件，缓存缺失时可重建。
+
 ### 动作状态
 
 动作状态依次为 `pending`、`submitted`、`waiting_download`、`complete`，异常时为 `failed`、`unknown`（付费请求结果不明）或 `interrupted`（本地中断）。
@@ -111,6 +117,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 | 模块 | 命令 | 做法 |
 |---|---|---|
 | `compose.py`、`timing.py` | `compose`、`timing` | FFmpeg 拼接图片与视频、裁切变速、转场、混音；H.264（CRF 20）＋ AAC；按实测配音定片长，并给代码动画导出镜头窗口与逐词时间（`timing --js`） |
+| `revision.py`、`segments.py` | `diff`、`--reuse-from` | 比较版本和预排、校验镜头缓存 |
 | `text_overlay.py` | `compose` 的字幕与配字 | FFmpeg subtitles 滤镜或 Pillow 逐帧绘制；也可内封为字幕轨 |
 | `motion.py`、`motion_render.py` | `motion` | Pillow 绘制参数化图层与关键帧 |
 | `web_render.py` | `web-render` | Playwright 驱动 Chrome 或 Chromium，调用页面的 `render(t, frame)` 逐帧截图；`frame.time` 是名义帧时刻，开子帧时页面据此选镜头 |

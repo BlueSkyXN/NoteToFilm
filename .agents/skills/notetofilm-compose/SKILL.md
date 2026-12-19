@@ -25,6 +25,8 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 - 按作品选择原声、旁白、配乐、音效或静默。混音、旁白让位与原创配乐见[声音后期](references/sound-mix.md)。使用字幕或配字时核对字体、实际文字和可读时间。
 - 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。只想检查清单和时间安排时用 `ntf check PROJECT --manifest FILE`，需要保存预排记录时用 `ntf compose PROJECT --manifest FILE --plan-only`。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
 
+局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。对照新旧窗口复查转场、后续镜头和全片混音。
+
 ## 交付
 
 保留原输出，核对最终文件和对应时间表。用户要求 MP4 时交真实可播放的文件。做过额外后处理时指明最终采用版和修改入口。需要[审阅页](references/review/finish.md)时明确指定该版 `--video` 和 `--timeline`，用 `ntf serve` 检查播放和拖动。按约定返回文件、字幕或审阅入口及待确认事项。

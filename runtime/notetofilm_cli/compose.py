@@ -390,8 +390,7 @@ def _concat_list(paths, destination):
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _render_scene(scene, settings, directory):
-    directory.mkdir(parents=True, exist_ok=True)
+def _render_picture(scene, settings, directory):
     segments = []
     for index, visual in enumerate(scene["visuals"]):
         path = directory / f"visual_{index:04d}.mov"
@@ -402,7 +401,20 @@ def _render_scene(scene, settings, directory):
     _concat_list(segments, listing)
     run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing), "-map", "0:v:0",
                                     "-map", "0:a:0", "-c", "copy", "-t", _seconds(scene["duration_seconds"]), str(picture)])
+    return picture
+
+
+def _render_scene(scene, settings, directory, cached=None):
+    directory.mkdir(parents=True, exist_ok=True)
+    if cached:
+        picture = directory / "picture.mov"
+        shutil.copyfile(cached["picture"], picture)
+    else:
+        picture = _render_picture(scene, settings, directory)
     final = directory / "scene.mov"
+    if cached and "scene" in cached:
+        shutil.copyfile(cached["scene"], final)
+        return final
     if scene["audio_policy"] in ("native", "silent"):
         shutil.copyfile(picture, final)
         return final
@@ -587,7 +599,8 @@ def plan_timeline(root, manifest):
     return timeline, {Path(path) for path in cache}
 
 
-def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False) -> dict:
+def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False,
+            *, reuse=None) -> dict:
     """Plan and optionally render an explicit scene manifest.
 
     A video may be trimmed to a known narration window. Extending past its end
@@ -649,8 +662,12 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     segment_root = output_dir / "segments"
     segment_root.mkdir(exist_ok=True)
     try:
-        rendered = [_render_scene(scene, settings, segment_root / f"scene_{i:04d}")
-                    for i, scene in enumerate(scenes)]
+        rendered = []
+        for i, scene in enumerate(scenes):
+            cached = reuse.lookup(manifest["scenes"][i], scene, settings) if reuse else None
+            rendered.append(_render_scene(scene, settings, segment_root / f"scene_{i:04d}", cached))
+        if reuse:
+            result["reuse"] = reuse.report
         if any(scene['transition']['type'] != 'cut' for scene in scenes):
             joined = segment_root / 'joined.mov'
             _join_scenes(rendered, scenes, settings, joined)

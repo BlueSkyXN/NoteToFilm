@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from .errors import NTFError
-from .io import atomic_json, digest, now, process_alive, read_json
+from .io import atomic_json, digest, file_digest, now, process_alive, read_json
 from .project import Project
 from .workflow import action_request, refresh, status, require_current_settings
 
@@ -141,10 +141,15 @@ def _prepare_manifest(project, manifest):
     return manifest
 
 
-def compose_project(project, manifest, render=True, attempt_id=None, stems=False, *, manifest_path=None):
+def compose_project(project, manifest, render=True, attempt_id=None, stems=False, *, manifest_path=None,
+                    reuse_from=None):
     from .compose import compose
+    from .segments import Reuse, segment_index
+    if reuse_from is not None and not render:
+        raise NTFError("compose_parameters", "预估复用请用 ntf diff PROJECT --from ID --manifest FILE。")
+    reuse = Reuse(project, reuse_from) if reuse_from is not None else None
     rid = "r_" + uuid.uuid4().hex[:12]
-    output_dir = project.root / "renders" / rid
+    output_dir = project.path(f"renders/{rid}")
     resolved = project.resolve(manifest)
     resolved = _prepare_manifest(project, resolved)
     snapshot = {"project": project.document, "storyboard": project.storyboard,
@@ -155,7 +160,7 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
             snapshot["manifest_path"] = source.relative_to(project.root).as_posix()
     output_dir.mkdir(parents=True)
     atomic_json(output_dir / "inputs.json", snapshot)
-    result = compose(project.root, resolved, output_dir, render=render, stems=stems)
+    result = compose(project.root, resolved, output_dir, render=render, stems=stems, reuse=reuse)
     normalized = {}
     for key, value in result.items():
         if key.endswith("_path") and value:
@@ -171,12 +176,23 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
         normalized["video_path"] = normalized.get("mp4_path")
     if render and (not normalized.get("video_path") or not project.path(normalized["video_path"]).is_file()):
         raise NTFError("render_missing", "Encoding finished without a complete video file.")
+    timeline = read_json(output_dir / "timeline.json")
+    if render:
+        normalized["segment_cache"] = segment_index(output_dir, resolved, timeline)
+    files = [output_dir / "inputs.json", output_dir / "timeline.json"]
+    files.extend(project.path(normalized[key]) for key in ("video_path", "subtitles_path", "native_subtitles_path")
+                 if normalized.get(key))
+    files.extend(project.path(stem["path"]) for stem in normalized.get("stems", []))
+    normalized["artifact_sha256"] = {p.relative_to(project.root).as_posix(): file_digest(p) for p in files}
+    subtitles = {project.path(s[key]) for s in timeline["scenes"]
+                 for key in ("subtitles_path", "native_subtitles_path") if s.get(key)}
+    normalized["subtitle_sha256"] = {p.relative_to(project.root).as_posix(): file_digest(p) for p in subtitles}
     with project.transaction() as state:
         state["renders"][rid] = normalized
     return normalized
 
 
-def execute_action(project, action, config=None, retry=False, force=False, resume_only=False):
+def execute_action(project, action, config=None, retry=False, force=False, resume_only=False, reuse_from=None):
     record = project.state['actions'].get(action['id'], {})
     if record.get('status') not in ('submitted', 'waiting_download') or retry or force:
         require_current_settings(project, [action['id']])
@@ -201,7 +217,7 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
             files = info.get("files", [])
             _register_outputs(project, action, attempt, files, audio_info=info)
         elif kind == "compose":
-            result = compose_project(project, request.get("manifest", {}), attempt_id=tid)
+            result = compose_project(project, request.get("manifest", {}), attempt_id=tid, reuse_from=reuse_from)
             _persist(project, aid, tid, status="complete", render=result["id"], owner_pid=None, finished_at=now())
             with project.transaction() as state:
                 if state["actions"][aid].get("current_attempt") == tid:
@@ -271,7 +287,7 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
 
 def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force=False, *,
         kind=None, scene_ids=None, poll_only=False, submit_only=False,
-        max_new_actions=None, stop_on_error=False):
+        max_new_actions=None, stop_on_error=False, reuse_from=None):
     if wait_seconds < 0:
         raise NTFError("wait_seconds", "Wait budget must be nonnegative.")
     if force and not action_id:
@@ -286,6 +302,12 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
         raise NTFError("plan_missing", "分镜已保存，还没有生成计划；先运行 ntf plan PROJECT，再执行 run。")
     if action_id and action_id not in actions:
         raise NTFError("unknown_action", f"Unknown action: {action_id}")
+    if reuse_from is not None:
+        if (not action_id or actions[action_id]["kind"] != "compose" or poll_only
+                or kind not in (None, "compose") or scene_ids):
+            raise NTFError("run_scope", "--reuse-from 需要用 --action 指定一个合成动作，不能与轮询或镜头筛选合用。")
+        from .segments import Reuse
+        Reuse(project, reuse_from)  # 在领取动作前核对版本，避免登记无效尝试。
     requested_scenes = set(scene_ids or [])
     unknown_scenes = requested_scenes - {a.get("scene_id") for a in actions.values()}
     if unknown_scenes:
@@ -332,7 +354,8 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
             count_before = len(current["attempts"])
             try:
                 result = execute_action(project, actions[aid], config, retry=retry and aid not in handled,
-                                        force=force and aid not in handled, resume_only=poll_only)
+                                        force=force and aid not in handled, resume_only=poll_only,
+                                        reuse_from=reuse_from)
             except NTFError as exc:
                 result = {"action": aid, "status": "blocked", "error": exc.as_dict()}
             results.append(result)
