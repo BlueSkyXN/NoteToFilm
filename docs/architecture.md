@@ -88,6 +88,12 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 `--reuse-from` 按固定镜头 ID 查找同一工程的旧片段。第一层匹配实际画面输入、裁切、变速、帧窗口、画幅、帧率和保留的原声。第二层再匹配声音策略、独立旁白、起点和音量。匹配后校验文件摘要，复制到新版本的片段目录。镜头顺序和整片位置可以改变，转场、文字、背景声和全片编码仍按新版执行。移交时 `check --portable` 核对历史输入与交付文件，缓存缺失时可重建。
 
+### 合成文件的保留范围
+
+`compose` 和计划内的合成动作先编码并核对成片，登记输入、时间表、输出和镜头缓存后，再按本次镜头数量、转场、双音轨和字幕处理步骤移除临时文件。失败时保留现场。需要排查成功合成的过程时加 `--keep-intermediates`。底层 Python 媒体函数单独运行时不负责工程清理。
+
+`storage` 和 `clean` 共用同一份文件分类。旧工程只在显式执行 `clean --apply` 时删除候选项。它核对已登记合成的目录、成片和时间表，排除已知输入引用、链接、更新过的文件和未知文件。外部脚本和动态引用需另外核实。
+
 ### 动作状态
 
 动作状态依次为 `pending`、`submitted`、`waiting_download`、`complete`，异常时为 `failed`、`unknown`（付费请求结果不明）或 `interrupted`（本地中断）。
@@ -117,6 +123,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 | 模块 | 命令 | 做法 |
 |---|---|---|
 | `compose.py`、`timing.py` | `compose`、`timing` | FFmpeg 拼接图片与视频、裁切变速、转场、混音；H.264（CRF 20）＋ AAC；按实测配音定片长，并给代码动画导出镜头窗口与逐词时间（`timing --js`） |
+| `storage.py` | `storage`、`clean` | 文件大小、版本占用、临时文件预览和合成收尾 |
 | `revision.py`、`segments.py` | `diff`、`--reuse-from` | 比较版本和预排、校验镜头缓存 |
 | `text_overlay.py` | `compose` 的字幕与配字 | FFmpeg subtitles 滤镜或 Pillow 逐帧绘制；也可内封为字幕轨 |
 | `motion.py`、`motion_render.py` | `motion` | Pillow 绘制参数化图层与关键帧 |

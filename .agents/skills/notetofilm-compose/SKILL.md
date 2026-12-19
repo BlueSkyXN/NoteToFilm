@@ -27,6 +27,8 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 
 局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。对照新旧窗口复查转场、后续镜头和全片混音。
 
+排查编码、混音或烧字时，可在 `compose` 或 `run` 中加 `--keep-intermediates`。正常合成在成功登记后移除当次临时文件，保留返修片段和交付分轨。查看占用用 `ntf storage PROJECT --files`，整理旧版先用 `ntf clean PROJECT --render ID` 预览。
+
 ## 交付
 
 保留原输出，核对最终文件和对应时间表。用户要求 MP4 时交真实可播放的文件。做过额外后处理时指明最终采用版和修改入口。需要[审阅页](references/review/finish.md)时明确指定该版 `--video` 和 `--timeline`，用 `ntf serve` 检查播放和拖动。按约定返回文件、字幕或审阅入口及待确认事项。

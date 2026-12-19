@@ -83,11 +83,15 @@
 | `asset_modified` | 已登记的素材在磁盘上被改动 | 用 `ntf import` 登记新版本，不要直接覆盖文件 |
 | `absolute_path`、`missing_edit_source` | 移交时仍有机器专用路径或缺少可编辑源 | 保留工程内的原件、页面、配乐脚本、字体或请求文件，用相对路径引用 |
 | `render_modified`、`history_input_modified`、`missing_history_input` | 交付文件、快照或历史素材被覆盖或遗失 | 按对应版本找回原文件，以新路径保存修订素材 |
+| `storage_invalid`、`storage_unreadable` | 工程记录、目录或权限不足以盘点 | 检查读取权限和工程文件，运行 `ntf check PROJECT` |
+| `storage_render_missing` | 指定的合成 ID 不在工程里 | 用 `ntf trace PROJECT` 找到需要检查的版本 |
 | `missing_asset`、`missing_render_file` | 素材或该版合成文件缺失 | 按 `issues[].details.source` 找回原文件，核对项目相对路径后重跑 `check` |
 | `missing_snapshot` | 该版缺少输入快照 | 保留时间表，按需从备份恢复同一版的 `inputs.json` |
 | `empty_selection` | 采用时没有指定素材 | 用 `ntf select` 指定实际存在的素材 |
 | `selection_index` | `generate` 的 `select_index` 超出本次返回的候选数 | 改成有效序号，或之后用 `ntf select` 采用 |
 | `output_exists`、`output_input_collision` | 输出目录已存在，或会覆盖源文件 | 换一个新的输出目录 |
+
+清理预览没有预期的文件时，先查 `protected`、`blocked_renders` 和 `unreadable_records`。新版本成功登记后通常已自动移除临时文件。`referenced` 表示仍有引用，`modified` 表示文件比完成时的时间表更新，`linked` 表示有硬链接。遇到 `render_modified` 先用 `ntf check PROJECT --portable` 核对历史版本。若 `cleanup.issues` 非空，确认成片可用后可重新运行 `ntf clean PROJECT --render ID` 预览。
 
 ## 合成
 

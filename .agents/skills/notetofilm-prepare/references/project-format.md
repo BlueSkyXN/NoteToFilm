@@ -22,6 +22,8 @@
 
 新版 `state.json` 的 `renders[ID]` 可带 `artifact_sha256`（快照、时间表、成片、字幕及分轨）和 `subtitle_sha256`（合成采用的字幕源文件），按项目相对路径记录。实际编码后另有 `segment_cache`，按镜头 ID 记下片段序号、渲染参数和输入的摘要、片段文件摘要。`renders/<ID>/segments/scene_0000/` 等目录中的 `picture.mov`、`scene.mov` 可用于后续合成。缺少这些片段时可从原件重做。旧记录可直接读取。
 
+`segments/` 同时容纳返修缓存和合成临时文件。成功登记后保留每镜的 `picture.mov`、`scene.mov`，默认移除本次单段画面、原声处理文件、拼接列表和临时拼接片。用 `--stems` 导出的 WAV 属于交付文件。保留调试文件可用 `--keep-intermediates`。盘点旧工程先用 `ntf storage PROJECT` 和 `ntf clean PROJECT` 只读查看，避免按扩展名或整目录删除。
+
 额外拼接、混音或加字幕时，在现有说明里记下采用文件、对应时间表、源合成 ID 和后期入口。移交保留项目相对路径和实际依赖，不用复制一份分镜或把外部凭据放进项目。
 
 ## 制作输入
