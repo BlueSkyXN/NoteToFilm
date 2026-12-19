@@ -72,7 +72,11 @@ class AnomalyTests(unittest.TestCase):
         self.assertEqual(event['first_frame'], 97)
         out = self.root / 'review.mp4'
         cut = export_media(self.movie, out, start=event['review_start_seconds'], end=event['review_end_seconds'])
-        self.assertEqual(cut['source_end_seconds'], 2)
+        # Matroska 的时钟刻度是 1 ms，跨版本写出的末包可能相差一刻度。
+        self.assertAlmostEqual(report['duration_seconds'], 2, delta=.001001)
+        self.assertEqual(cut['source_end_seconds'], report['duration_seconds'])
+        self.assertAlmostEqual(cut['source_start_seconds'] + cut['duration_seconds'],
+                               report['duration_seconds'], places=6)
         local, = [e for e in inspect_media(out, anomalies=True)['anomalies']['items'] if e['kind'] == 'single_frame']
         self.assertAlmostEqual(cut['source_start_seconds'] + local['start_seconds'], event['start_seconds'], places=5)
 

@@ -5,6 +5,7 @@ from fractions import Fraction
 from itertools import chain
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -27,7 +28,7 @@ def video_clock(source, info, *, until=None, strict=False):
     interval = ['-read_intervals', f'%+{until + 2:.6f}'] if partial else []
     probe_result = run_media_command(
         ['ffprobe', '-v', 'error', '-threads', 'auto', '-select_streams', stream, *interval, '-show_entries',
-         'stream=time_base,start_pts,duration_ts:frame=best_effort_timestamp,duration,pkt_duration',
+         'stream=time_base,start_pts,duration_ts:stream_tags=DURATION:frame=best_effort_timestamp,duration,pkt_duration',
          '-of', 'json', str(source)], timeout=300)
     if strict and probe_result.stderr.strip():
         raise NTFError('review_decode', '建立时间索引时遇到解码错误，请先用 inspect --decode 核对原片。',
@@ -54,6 +55,15 @@ def video_clock(source, info, *, until=None, strict=False):
         last_duration = frames[-1].get('duration') or frames[-1].get('pkt_duration')
         if last_duration and int(last_duration) > 0:
             duration = (last - first + int(last_duration)) * unit
+            # Matroska 常以毫秒为刻度，60 fps 的末帧可能记成 16 或 17 ms。
+            # 仅在一个刻度内用该轨的结束标记消除舍入差，不用其他轨道的片尾延长画面。
+            tag = stream_info.get('tags', {}).get('DURATION', '')
+            match = re.fullmatch(r'(\d{1,8}):([0-5]\d):([0-5]\d(?:\.\d{1,9})?)', tag)
+            if strict and match:
+                h, m, s = match.groups()
+                length = 3600 * int(h) + 60 * int(m) + Fraction(s) - first * unit
+                if length > (last - first) * unit and abs(length - duration) <= min(unit, Fraction(1, 1000)):
+                    duration = length
     if duration <= 0:
         raise NTFError('media_duration_unknown', '视频缺少有效的显示时长。')
     # 先用原始时间基换算，再按 JSON 对外提供的浮点秒数检索。否则 1/30 写回命令时

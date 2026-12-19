@@ -12,7 +12,7 @@ import wave
 from notetofilm_cli.cli import main
 from notetofilm_cli.errors import NTFError
 from notetofilm_cli.media import probe
-from notetofilm_cli.review_frames import video_times
+from notetofilm_cli.review_frames import video_clock, video_times
 from notetofilm_cli.review_media import export_media
 
 
@@ -127,6 +127,18 @@ class ReviewMediaTests(unittest.TestCase):
         self.assertEqual(report['frames']['first_frame'], 1)
         self.assertAlmostEqual(report['duration_seconds'], 1, places=5)
         self.assertLess(report['frames']['max_drift_seconds'], .000003)
+
+    def test_millisecond_clock_checks_track_end_against_last_packet(self):
+        data = {'streams': [{'time_base': '1/1000', 'start_pts': 2000}],
+                'frames': [{'best_effort_timestamp': 2000}, {'best_effort_timestamp': 3983, 'pkt_duration': 16}]}
+        info = {'video_stream_index': 0, 'duration_seconds': 4}
+        with patch('notetofilm_cli.review_frames.run_media_command') as run:
+            run.return_value.stderr = ''
+            for end, expected in [('00:00:04.000000000', 2), ('00:00:04.300000000', 1.999), ('', 1.999)]:
+                data['streams'][0]['tags'] = {'DURATION': end}
+                run.return_value.stdout = json.dumps(data)
+                times, duration, origin = video_clock(self.video, info, strict=True)
+                self.assertEqual((times[-1], float(duration), origin), (1.983, expected, 2))
 
     def test_invalid_arguments_and_collisions_preserve_files(self):
         target = self.root / 'unused.mp4'
