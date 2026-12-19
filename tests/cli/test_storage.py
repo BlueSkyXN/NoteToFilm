@@ -122,7 +122,10 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.cli("clean")["candidates"], [])
         self.assertEqual(state, (self.root / "state.json").read_bytes())
         self.assertEqual(checked, {p: file_digest(self.root / p) for p in checked})
-        self.assertEqual(len([p for p in (folder / "segments").rglob("*") if p.is_file()]), 4)
+        self.assertFalse([p for p in (folder / "segments").rglob("*") if p.is_file()])
+        shared = self.cli("storage")["shared_cache"]
+        self.assertEqual(shared["files"], 2)
+        self.assertEqual(shared["references"], 8)
         self.assertEqual(self.cli("check", "--portable")["issues"], [])
         for stream, fmt in (("v:0", "rawvideo"), ("a:0", "s16le"), ("a:1", "s16le"), ("s:0", "srt")):
             def decode(row):
@@ -155,6 +158,9 @@ class StorageTests(unittest.TestCase):
             row = state["renders"][folder.name]
             for key in ("artifact_sha256", "subtitle_sha256", "segment_cache"):
                 row.pop(key)
+        # 旧版在每镜目录保留两个未登记摘要的 MOV。
+        for name in ("picture.mov", "scene.mov"):
+            (folder / "segments/scene_0000" / name).write_bytes(b"legacy")
         self.assertEqual(self.cli("storage")["categories"]["unindexed_segments"]["files"], 2)
         self.assertEqual(self.cli("clean", "--apply", readonly=False)["removed_files"], 3)
         self.assertTrue((folder / "segments/scene_0000/scene.mov").is_file())
@@ -297,7 +303,8 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.cli("clean")["cleanable_files"], 3)
         self.cli("clean", "--apply", readonly=False)
         updated = self.cli("run", "--action", "cut", "--force", "--reuse-from", base, readonly=False)
-        self.assertEqual(updated["executed"][0]["cleanup"]["removed_files"], 1)
+        self.assertEqual(updated["executed"][0]["cleanup"]["removed_files"], 0)
+        self.assertEqual(self.cli("storage")["shared_cache"]["files"], 2)
         self.assertEqual(self.cli("clean")["cleanable_files"], 0)
         self.assertEqual(self.cli("check", "--portable")["issues"], [])
 

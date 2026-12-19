@@ -9,14 +9,16 @@ import stat
 
 from .errors import NTFError
 from .io import file_digest, project_lock, read_json
+from .segments import POOL, cache_references
 from .trace import load_render
 
 
-def _temporary(timeline, reuse):
-    """与 compose 的写入分支对应。picture.mov 和 scene.mov 始终留给返修。"""
+def _temporary(timeline, reuse, index):
+    """与 compose 的写入分支对应。旧版镜头和共享缓存均不属于合成临时文件。"""
     output = timeline["output"]
     dual = output.get("audio_tracks") == "dual"
     cached = set(reuse.get("scene", [])) | set(reuse.get("picture", []))
+    sound_hits = set(reuse.get("scene", [])) | set(reuse.get("audio", []))
     transition = False
     for i, scene in enumerate(timeline["scenes"]):
         folder = f"segments/scene_{i:04d}"
@@ -25,6 +27,14 @@ def _temporary(timeline, reuse):
             yield f"{folder}/visuals.txt"
             for j in range(len(scene["visuals"])):
                 yield f"{folder}/visual_{j:04d}.mov"
+        entry = index.get(scene["id"], {})
+        if (entry.get("format") == 2 and scene["id"] not in sound_hits
+                and scene.get("audio_policy") in ("native", "mix")):
+            yield f"{folder}/source/native.txt"
+            if scene["audio_policy"] == "mix":
+                yield f"{folder}/source/native.wav"
+            for j in range(len(scene["visuals"])):
+                yield f"{folder}/source/native_{j:04d}.wav"
         if dual:
             yield f"{folder}/native.txt"
             yield f"{folder}/native.wav"
@@ -67,7 +77,7 @@ def finish_render(directory, timeline, record):
     """只在新目录成功登记后收尾。清理失败的文件可以稍后再检查。"""
     files = {}
     issues = []
-    for name in _temporary(timeline, record.get("reuse", {})):
+    for name in _temporary(timeline, record.get("reuse", {}), record.get("segment_cache", {})):
         try:
             files[name] = (directory / name).lstat()
         except FileNotFoundError:
@@ -122,14 +132,19 @@ def _references(root, files, state, skipped):
         elif isinstance(value, list):
             for child in value:
                 visit(child)
-        elif isinstance(value, str) and "renders" in value.casefold():
-            # 绝对路径可能来自搬家前的工程。按 renders/ 之后的相对路径保护同一份文件。
+        elif isinstance(value, str) and ("renders" in value.casefold() or "cache" in value.casefold()):
+            # 绝对路径可能来自搬家前的工程。
             normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
-            start = normal.rfind("renders/")
-            if start >= 0:
-                references.add(normal[start:])
+            for prefix in ("renders/", POOL.as_posix() + "/"):
+                start = normal.rfind(prefix)
+                if start >= 0:
+                    references.add(normal[start:])
 
-    visit(state)
+    # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
+    visit({k: v for k, v in state.items() if k != "renders"})
+    for record in state["renders"].values():
+        if isinstance(record, dict):
+            visit({k: v for k, v in record.items() if k != "segment_cache"})
     for name in skipped:
         path = root / name
         try:
@@ -139,7 +154,7 @@ def _references(root, files, state, skipped):
         if target.is_relative_to(root):
             alias = target.relative_to(root).as_posix().casefold()
             references.add(alias)
-            if target.is_dir() and alias.startswith("renders/"):
+            if target.is_dir() and alias.startswith(("renders/", "cache")):
                 references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
     seen = set()
     while documents:
@@ -188,7 +203,7 @@ def _render_files(project, renders, rid, files):
                 path = base + name
                 if hashes.get(path) != file_digest(project.root / path):
                     return {}, "render_modified"
-        expected = {base + name: "temporary" for name in _temporary(timeline, record.get("reuse", {}))}
+        expected = {base + name: "temporary" for name in _temporary(timeline, record.get("reuse", {}), record.get("segment_cache", {}))}
         for i, scene in enumerate(timeline["scenes"]):
             entry = record.get("segment_cache", {}).get(scene["id"], {})
             for layer in ("picture", "scene"):
@@ -221,7 +236,7 @@ def _count(totals, key, size):
     row["bytes"] += size
 
 
-def _scan(project, *, details=False, render_id=None):
+def _read_project(project):
     root = project.root
     files, skipped = _inventory(root)
     if "state.json" not in files:
@@ -230,12 +245,19 @@ def _scan(project, *, details=False, render_id=None):
     if (not isinstance(state, dict) or state.get("schema_version") != 1
             or any(not isinstance(state.get(k), dict) for k in ("renders", "assets", "attempts", "actions"))):
         raise NTFError("storage_invalid", "请运行 ntf check 检查合成、素材和尝试记录。")
+    return files, skipped, state
+
+
+def _scan(project, *, details=False, render_id=None):
+    root = project.root
+    files, skipped, state = _read_project(project)
     renders = state["renders"]
     if render_id is not None and render_id not in renders:
         raise NTFError("storage_render_missing", "请用 ntf trace PROJECT 核对合成 ID。")
     references, invalid = _references(root, files, state, skipped)
     registered = {a["path"] for a in state["assets"].values() if isinstance(a, dict) and isinstance(a.get("path"), str)}
-    deliveries, expected, blocked = set(), {}, []
+    shared = cache_references(renders)
+    deliveries, expected, blocked = set(), dict.fromkeys(shared, "cache"), []
     for rid, record in renders.items():
         if isinstance(record, dict) and record.get("rendered"):
             for key in ("video_path", "mp4_path", "subtitles_path", "native_subtitles_path"):
@@ -294,6 +316,10 @@ def _scan(project, *, details=False, render_id=None):
               "bytes": sum(t["bytes"] for t in totals.values()), "cleanable_files": len(candidates),
               "cleanable_bytes": sum(i.st_size for i in candidates.values()), "protected": protected,
               "skipped": skipped, "blocked_renders": blocked, "unreadable_records": invalid}
+    present = shared.keys() & files.keys()
+    result["shared_cache"] = {"files": len(present), "bytes": sum(files[k].st_size for k in present),
+                              "references": sum(shared[k]["references"] for k in present),
+                              "missing_files": len(shared) - len(present)}
     if details:
         result["entries"] = rows
     return result, candidates
@@ -303,10 +329,14 @@ def storage_project(project, *, details=False):
     return _scan(project, details=details)[0]
 
 
-def clean_project(project, *, render_id=None, apply=False):
+def _write_lock(project, apply):
     if apply and (project.root / ".ntf.lock").is_symlink():
         raise NTFError("storage_invalid", "工程锁不能是符号链接，请核对工程路径。")
-    with project_lock(project.root) if apply else nullcontext():
+    return project_lock(project.root) if apply else nullcontext()
+
+
+def clean_project(project, *, render_id=None, apply=False):
+    with _write_lock(project, apply):
         report, candidates = _scan(project, render_id=render_id)
         result = {"applied": apply, "render": render_id,
                   "candidates": [{"path": name, "bytes": info.st_size} for name, info in candidates.items()],
@@ -317,3 +347,49 @@ def clean_project(project, *, render_id=None, apply=False):
             result["verification"] = {"passed": not (result["issues"] or report["unreadable_records"]
                                                        or report["blocked_renders"])}
         return result
+
+
+def cache_project(project, *, max_bytes=None, apply=False):
+    """核验共享缓存。按最后一次登记使用的时间预览回收，显式执行时重查文件身份。"""
+    if (max_bytes is not None and max_bytes < 0) or (apply and max_bytes is None):
+        raise NTFError("cache_parameters", "请用 --max-bytes 指定非负的目标字节数，先预览再加 --apply。")
+    with _write_lock(project, apply):
+        files, skipped, state = _read_project(project)
+        objects = cache_references(state["renders"])
+        references, invalid = _references(project.root, files, state, skipped)
+        rows, candidates = [], {}
+        total = sum(files[k].st_size for k in objects if k in files)
+        remaining = total
+        for name in sorted(objects, key=lambda k: (objects[k]["last_rendered_at"], k)):
+            item = objects[name]
+            info = files.get(name)
+            row = {"path": name, **item, "bytes": info.st_size if info else 0}
+            rows.append(row)
+            if not info:
+                row["status"] = "linked" if name in skipped else "missing"
+                continue
+            try:
+                valid = file_digest(project.root / name) == item["sha256"]
+            except OSError:
+                row["status"] = "unreadable"
+                continue
+            if not valid:
+                row["status"] = "modified"
+            elif name.casefold() in references:
+                row["status"] = "referenced"
+            elif info.st_nlink != 1:
+                row["status"] = "linked"
+            else:
+                row["status"] = "verified"
+                if not invalid and max_bytes is not None and remaining > max_bytes:
+                    candidates[name] = info
+                    remaining -= info.st_size
+        report = {"applied": apply, "max_bytes": max_bytes, "bytes": total, "objects": rows,
+                  "candidates": list(candidates), "cleanable_bytes": total - remaining,
+                  "projected_bytes": remaining, "unreadable_records": invalid}
+        if apply:
+            report.update(_remove(project.root, candidates))
+            report["remaining_bytes"] = total - report["removed_bytes"]
+            report["verification"] = {"passed": not invalid and not report["issues"]
+                                      and report["remaining_bytes"] <= max_bytes}
+        return report

@@ -6,6 +6,7 @@ import copy
 import os
 import time
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 
 from .errors import NTFError
@@ -162,7 +163,9 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
             snapshot["manifest_path"] = source.relative_to(project.root).as_posix()
     output_dir.mkdir(parents=True)
     atomic_json(output_dir / "inputs.json", snapshot)
-    result = compose(project.root, resolved, output_dir, render=render, stems=stems, reuse=reuse)
+    track_files = []
+    result = compose(project.root, resolved, output_dir, render=render, stems=stems, reuse=reuse,
+                     track_files=track_files)
     normalized = {}
     for key, value in result.items():
         if key.endswith("_path") and value:
@@ -179,8 +182,6 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
     if render and (not normalized.get("video_path") or not project.path(normalized["video_path"]).is_file()):
         raise NTFError("render_missing", "Encoding finished without a complete video file.")
     timeline = read_json(output_dir / "timeline.json")
-    if render:
-        normalized["segment_cache"] = segment_index(output_dir, resolved, timeline)
     files = [output_dir / "inputs.json", output_dir / "timeline.json"]
     files.extend(project.path(normalized[key]) for key in ("video_path", "subtitles_path", "native_subtitles_path")
                  if normalized.get(key))
@@ -189,8 +190,12 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
     subtitles = {project.path(s[key]) for s in timeline["scenes"]
                  for key in ("subtitles_path", "native_subtitles_path") if s.get(key)}
     normalized["subtitle_sha256"] = {p.relative_to(project.root).as_posix(): file_digest(p) for p in subtitles}
-    with project.transaction() as state:
+    undo = ExitStack()
+    with project.transaction(on_failure=undo.close) as state:
+        if render:
+            normalized["segment_cache"] = segment_index(project, resolved, timeline, track_files, undo)
         state["renders"][rid] = normalized
+    undo.pop_all()
     if render and not keep_intermediates:
         from .storage import finish_render
         normalized["cleanup"] = finish_render(output_dir, timeline, normalized)

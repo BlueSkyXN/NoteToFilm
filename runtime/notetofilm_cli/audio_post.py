@@ -161,18 +161,18 @@ def _gain(layer):
             f"volume='{layer['volume']:.5f}*(1-{depth:.5f}*{terms[0]})':eval=frame")
 
 
-def final_audio_arguments(settings, background, total, stems=False):
+def final_audio_arguments(settings, background, total, stems=False, *, audio_index=0):
     """FFmpeg inputs and filters for the final mix, plus the stem labels to write.
 
-    Input 0 is the joined scene audio (narration and kept native sound); each
+    Input audio_index is the scene audio (narration and kept native sound); each
     background layer is the next input. Stems are taken before loudness
     processing, so compare their levels with each other rather than with the film.
     """
     layers = background if isinstance(background, list) else ([background] if background else [])
     inputs, filters, stem_labels = [], [], []
-    voice = '[0:a:0]'
+    voice = f'[{audio_index}:a:0]'
     if stems:
-        filters.append('[0:a:0]asplit=2[voice][stem_voice]')
+        filters.append(voice + 'asplit=2[voice][stem_voice]')
         voice = '[voice]'
         stem_labels.append(('voice', '[stem_voice]'))
     beds = []
@@ -181,7 +181,7 @@ def final_audio_arguments(settings, background, total, stems=False):
             inputs += ['-stream_loop', '-1']
         inputs += ['-i', layer['path']]
         duration = layer['duration_seconds']
-        chain = (f"[{index}:a:0]atrim=start={layer['trim_start']}:duration={duration},asetpts=PTS-STARTPTS,"
+        chain = (f"[{audio_index + index}:a:0]atrim=start={layer['trim_start']}:duration={duration},asetpts=PTS-STARTPTS,"
                  'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,'
                  f"{_gain(layer)}")
         if layer['fade_in_seconds']:

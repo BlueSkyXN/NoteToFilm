@@ -154,8 +154,10 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(decoded(reused, stream), decoded(fresh, stream))
         self.assertNotEqual(decoded(base, "a"), decoded(fresh, "a"))
         self.assertEqual(before, {p: p.read_bytes() for p in old.rglob("*") if p.is_file()})
-        self.assertFalse((old / "segments/scene_0000/scene.mov").samefile(
-            self.root / "renders" / reused["id"] / "segments/scene_0000/scene.mov"))
+        self.assertEqual(base["segment_cache"]["a"], reused["segment_cache"]["a"])
+        self.assertEqual(base["segment_cache"]["c"]["video_path"], reused["segment_cache"]["c"]["video_path"])
+        self.assertNotEqual(base["segment_cache"]["c"]["audio_path"], reused["segment_cache"]["c"]["audio_path"])
+        self.assertFalse(list((old / "segments").rglob("*.mov")))
 
     def test_changed_geometry_or_audio_and_reordering_check_effective_keys(self):
         base = self.compose(render=True)
@@ -165,12 +167,14 @@ class RevisionTests(unittest.TestCase):
         self.scenes[1]["visuals"][0]["fit"] = "cover"
         self.scenes[0]["audio"]["start_seconds"] = .1
         report = self.predict(base)["reuse"]
-        self.assertEqual(report["rebuild"], ["b"])
+        self.assertEqual(report["audio"], ["b"])
         self.assertEqual(report["picture"], ["c"])
         self.manifest["output"]["fps"] = 20
-        self.assertEqual(self.predict(base)["reuse"]["rebuild"], ["c", "b", "a"])
+        report = self.predict(base)["reuse"]
+        self.assertEqual(report["rebuild"], ["c"])
+        self.assertEqual(report["audio"], ["b", "a"])
 
-    def test_native_sound_trim_and_speed_invalidate_picture_but_background_does_not(self):
+    def test_native_volume_only_invalidates_sound_but_trim_and_speed_invalidate_both(self):
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10:duration=1",
                         "-f", "lavfi", "-i", "sine=frequency=500:duration=1", "-c:v", "libx264", "-threads", "1",
                         "-c:a", "aac", str(self.root / "source.mp4")], check=True)
@@ -180,7 +184,11 @@ class RevisionTests(unittest.TestCase):
         self.manifest["background_audio"] = {"path": "tone1.wav", "loop": True, "volume": .2}
         self.assertEqual(self.predict(base)["reuse"]["scene"], ["motion"])
         self.scenes[0]["native_volume"] = .25
-        self.assertEqual(self.predict(base)["reuse"]["rebuild"], ["motion"])
+        self.assertEqual(self.predict(base)["reuse"]["picture"], ["motion"])
+        with patch("notetofilm_cli.compose._render_visual", side_effect=AssertionError("unexpected picture encoding")):
+            revised = self.compose(render=True, reuse_from=base["id"])
+        self.assertEqual(base["segment_cache"]["motion"]["video_path"], revised["segment_cache"]["motion"]["video_path"])
+        self.assertNotEqual(base["segment_cache"]["motion"]["audio_path"], revised["segment_cache"]["motion"]["audio_path"])
         self.scenes[0].pop("native_volume")
         for key, value in (("trim_start", .1), ("speed", 1.5)):
             with self.subTest(key=key):
@@ -190,16 +198,22 @@ class RevisionTests(unittest.TestCase):
 
     def test_cache_missing_modified_and_escaped_files_rebuild_locally(self):
         base = self.compose(render=True)
-        parts = self.root / "renders" / base["id"] / "segments"
-        (parts / "scene_0000/picture.mov").write_bytes(b"corrupt")
-        (parts / "scene_0001/scene.mov").unlink()
-        scene = parts / "scene_0002/scene.mov"
-        outside = self.root.parent / "other.mov"
-        scene.rename(outside)
-        scene.symlink_to(outside)
-        reuse = self.compose(render=True, reuse_from=base["id"])["reuse"]
-        self.assertEqual(reuse["rebuild"], ["a"])
-        self.assertEqual(reuse["picture"], ["b", "c"])
+        cache = base["segment_cache"]
+        (self.root / cache["a"]["video_path"]).write_bytes(b"corrupt")
+        self.assertEqual(cache["a"]["audio_path"], cache["b"]["audio_path"])
+        (self.root / cache["b"]["audio_path"]).unlink()
+        audio = self.root / cache["c"]["audio_path"]
+        outside = self.root.parent / "other.wav"
+        audio.rename(outside)
+        audio.symlink_to(outside)
+        predicted = self.predict(base)["reuse"]
+        revised = self.compose(render=True, reuse_from=base["id"])
+        self.assertEqual(revised["reuse"], predicted)
+        self.assertEqual(predicted["rebuild"], ["a"])
+        self.assertEqual(predicted["picture"], ["b", "c"])
+        self.assertEqual(self.predict(revised)["reuse"]["scene"], ["a", "b", "c"])
+        self.assertTrue(audio.is_symlink())
+        self.assertEqual((self.root / cache["a"]["video_path"]).read_bytes(), b"corrupt")
         self.assertTrue(self.cli("check", "--portable")["verification"]["passed"])
         with self.project.transaction() as state:
             state["renders"][base["id"]].pop("segment_cache")

@@ -1,6 +1,6 @@
 """Render project-local images/video and independent audio with FFmpeg.
 
-Inputs are never changed. Intermediate MOV files use PCM audio so that joining
+Inputs are never changed. Separate WAV tracks use PCM audio so that joining
 many scenes does not accumulate independent AAC encoder padding. AAC encoding
 happens once, when the final MP4 is written. Overlap transitions are explicit.
 """
@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import math
 import re
-import shutil
+import os
+import tempfile
+from contextlib import ExitStack
 from fractions import Fraction
 from pathlib import Path
 
@@ -340,7 +342,7 @@ def _tempo(speed):
     return ','.join(stages)
 
 
-def _render_visual(visual, scene, settings, output):
+def _render_visual(visual, settings, output):
     duration = visual["duration_seconds"]
     duration_arg = _seconds(duration)
     source_duration = visual['source_used_seconds'] if visual["kind"] == "video" else duration
@@ -348,9 +350,6 @@ def _render_visual(visual, scene, settings, output):
     if visual["kind"] == "image":
         args += ["-loop", "1", "-framerate", settings["fps_expression"]]
     args += ["-i", visual["path"]]
-    native = visual["kind"] == "video" and visual["metadata"]["has_audio"] and scene["audio_policy"] in ("native", "mix")
-    if not native:
-        args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={duration_arg}"]
     width, height = settings["width"], settings["height"]
     if visual["fit"] == "contain":
         geometry = (f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
@@ -362,19 +361,10 @@ def _render_visual(visual, scene, settings, output):
             f"setpts=(PTS-STARTPTS)/{_seconds(visual['speed'])}")
     vf = (f"[0:v:0]setpts=PTS-STARTPTS,{trim},{geometry},setsar=1,fps={settings['fps_expression']},"
           f"tpad=stop_mode=clone:stop_duration={duration_arg},trim=duration={duration_arg},setpts=PTS-STARTPTS[v]")
-    audio_source = "[0:a:0]" if native else "[1:a:0]"
-    audio_trim = (f"atrim=start={_seconds(visual['trim_start'])}:duration={_seconds(source_duration)},"
-                  "asetpts=PTS-STARTPTS,") if native else ""
-    if native and _tempo(visual['speed']):
-        audio_trim += _tempo(visual['speed']) + ','
-    volume = scene["native_volume"] if native else 1
-    af = (f"{audio_source}asetpts=PTS-STARTPTS,{audio_trim}aresample=48000,"
-          f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume={_seconds(volume)},"
-          f"apad,atrim=duration={duration_arg},asetpts=PTS-STARTPTS[a]")
-    args += ["-filter_complex", vf + ";" + af, "-map", "[v]", "-map", "[a]", "-c:v", "libx264",
+    args += ["-filter_complex", vf, "-map", "[v]", "-c:v", "libx264",
              "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-threads", "1",
              "-r", settings["fps_expression"], "-frames:v", str(visual["frames"]),
-             "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-t", duration_arg,
+             "-an", "-t", duration_arg,
              "-video_track_timescale", "90000", str(output)]
     run_media_command(args)
 
@@ -394,56 +384,81 @@ def _render_picture(scene, settings, directory):
     segments = []
     for index, visual in enumerate(scene["visuals"]):
         path = directory / f"visual_{index:04d}.mov"
-        _render_visual(visual, scene, settings, path)
+        _render_visual(visual, settings, path)
         segments.append(path)
-    picture = directory / "picture.mov"
+    picture = directory / "video.mov"
     listing = directory / "visuals.txt"
     _concat_list(segments, listing)
     run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing), "-map", "0:v:0",
-                                    "-map", "0:a:0", "-c", "copy", "-t", _seconds(scene["duration_seconds"]), str(picture)])
+                                    "-an", "-c:v", "copy", "-t", _seconds(scene["duration_seconds"]), str(picture)])
     return picture
+
+
+def _render_sound(scene, directory):
+    """在镜头内处理原声和旁白，独立原声轨仍使用满音量。"""
+    output = directory / "audio.wav"
+    duration = _seconds(scene["duration_seconds"])
+    policy = scene["audio_policy"]
+    args = _ffmpeg()
+    if policy == "silent":
+        args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={duration}"]
+    else:
+        if policy in ("native", "mix"):
+            native = _render_native_audio(scene, directory / "source", volume=scene["native_volume"])
+            if policy == "native":
+                native.replace(output)
+                return output
+            args += ["-i", str(native)]
+        audio = scene["audio"]
+        delay = int(math.floor(audio["start_seconds"] * 48000 + 0.5))
+        voice = 1 if policy == "mix" else 0
+        args += ["-i", audio["path"]]
+        filters = (f"[{voice}:a:0]asetpts=PTS-STARTPTS,aresample=48000,"
+                   f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                   f"volume={_seconds(audio['volume'])},adelay=delays={delay}S:all=1,"
+                   f"apad,atrim=duration={duration}[voice]")
+        if policy == "mix":
+            filters += (f";[0:a:0][voice]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
+                        f"alimiter=limit=0.95:level=0:latency=1,apad,atrim=duration={duration}[a]")
+        args += ["-filter_complex", filters, "-map", "[a]" if policy == "mix" else "[voice]"]
+    run_media_command(args + ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-t", duration, str(output)])
+    return output
 
 
 def _render_scene(scene, settings, directory, cached=None):
     directory.mkdir(parents=True, exist_ok=True)
-    if cached:
-        picture = directory / "picture.mov"
-        shutil.copyfile(cached["picture"], picture)
-    else:
-        picture = _render_picture(scene, settings, directory)
-    final = directory / "scene.mov"
-    if cached and "scene" in cached:
-        shutil.copyfile(cached["scene"], final)
-        return final
-    if scene["audio_policy"] in ("native", "silent"):
-        shutil.copyfile(picture, final)
-        return final
-    audio = scene["audio"]
-    duration = _seconds(scene["duration_seconds"])
-    delay_samples = int(math.floor(audio["start_seconds"] * 48000 + 0.5))
-    filters = (f"[1:a:0]asetpts=PTS-STARTPTS,aresample=48000,"
-               f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-               f"volume={_seconds(audio['volume'])},adelay=delays={delay_samples}S:all=1,"
-               f"apad,atrim=duration={duration}[voice]")
-    if scene["audio_policy"] == "mix":
-        filters += (f";[0:a:0][voice]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
-                    f"alimiter=limit=0.95:level=0:latency=1,apad,atrim=duration={duration}[a]")
-    else:
-        filters += ";[voice]anull[a]"
-    run_media_command(_ffmpeg() + ["-i", str(picture), "-i", audio["path"], "-filter_complex", filters,
-                                    "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "pcm_s16le",
-                                    "-ar", "48000", "-ac", "2", "-t", duration, str(final)])
-    return final
+    cached = cached or {}
+    video, audio = cached.get("video"), cached.get("audio")
+    # 旧版镜头缓存是含声 MOV。首次沿用时抽取两条流，原文件保持原样。
+    if "picture" in cached:
+        video = directory / "video.mov"
+        run_media_command(_ffmpeg() + ["-i", str(cached["picture"]), "-map", "0:v:0", "-c:v", "copy", str(video)])
+    if "scene" in cached:
+        audio = directory / "audio.wav"
+        run_media_command(_ffmpeg() + ["-i", str(cached["scene"]), "-map", "0:a:0", "-c:a", "copy", str(audio)])
+    return {"video": video or _render_picture(scene, settings, directory),
+            "audio": audio or _render_sound(scene, directory)}
+
+
+def _cut_input(paths, stack, listing=None):
+    # 共用文件和新片段可能在不同目录。从它们的公共父目录写相对路径，保持 FFmpeg safe=1。
+    if listing is None or not all(path.is_relative_to(listing.parent) for path in paths):
+        parent = Path(os.path.commonpath([path.parent for path in paths]))
+        with tempfile.NamedTemporaryFile(dir=parent, prefix="ntf-cut-", suffix=".txt", delete=False) as tmp:
+            listing = Path(tmp.name)
+        stack.callback(listing.unlink, missing_ok=True)
+    _concat_list(paths, listing)
+    return ["-f", "concat", "-safe", "1", "-i", str(listing)]
 
 
 def _join_scenes(paths, scenes, settings, output):
     """Join already timed scene tracks; overlap video and audio by the same frames."""
     args = _ffmpeg()
     graph = []
-    for index, path in enumerate(paths):
-        args += ['-i', str(path)]
-        graph += [f'[{index}:v:0]settb=AVTB,setpts=PTS-STARTPTS,format=yuv444p[v{index}]',
-                  f'[{index}:a:0]asetpts=PTS-STARTPTS[a{index}]']
+    for index, pair in enumerate(paths):
+        args += ['-i', str(pair["video"]), '-i', str(pair["audio"])]
+        graph += [f'[{2 * index}:v:0]settb=AVTB,setpts=PTS-STARTPTS,format=yuv444p[v{index}]',
+                  f'[{2 * index + 1}:a:0]asetpts=PTS-STARTPTS[a{index}]']
     video, audio = 'v0', 'a0'
     for index, scene in enumerate(scenes[1:], 1):
         transition = scene['transition']
@@ -466,8 +481,9 @@ def _join_scenes(paths, scenes, settings, output):
     run_media_command(args)
 
 
-def _render_native_audio(scene, directory):
-    """The scene's original video sound at full level, on the same windows and speed as the picture."""
+def _render_native_audio(scene, directory, *, volume=1):
+    """按画面裁切、变速和停留窗口生成对应的原声音轨。"""
+    directory.mkdir(parents=True, exist_ok=True)
     parts = []
     for index, visual in enumerate(scene["visuals"]):
         output = directory / f"native_{index:04d}.wav"
@@ -483,7 +499,7 @@ def _render_native_audio(scene, directory):
             chain = "[0:a:0]"
             args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={duration}"]
         chain += ("aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-                  f"apad,atrim=duration={duration},asetpts=PTS-STARTPTS[a]")
+                  f"volume={_seconds(volume)},apad,atrim=duration={duration},asetpts=PTS-STARTPTS[a]")
         run_media_command(args + ["-filter_complex", chain, "-map", "[a]", "-c:a", "pcm_s16le",
                                   "-ar", "48000", "-ac", "2", str(output)])
         parts.append(output)
@@ -600,7 +616,7 @@ def plan_timeline(root, manifest):
 
 
 def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False,
-            *, reuse=None) -> dict:
+            *, reuse=None, track_files=None) -> dict:
     """Plan and optionally render an explicit scene manifest.
 
     A video may be trimmed to a known narration window. Extending past its end
@@ -661,23 +677,28 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     settings["selected_text_renderer"] = text_renderer
     segment_root = output_dir / "segments"
     segment_root.mkdir(exist_ok=True)
+    playlists = ExitStack()
     try:
         rendered = []
         for i, scene in enumerate(scenes):
             cached = reuse.lookup(manifest["scenes"][i], scene, settings) if reuse else None
             rendered.append(_render_scene(scene, settings, segment_root / f"scene_{i:04d}", cached))
+        if track_files is not None:
+            track_files.extend(rendered)
         if reuse:
             result["reuse"] = reuse.report
         if any(scene['transition']['type'] != 'cut' for scene in scenes):
             joined = segment_root / 'joined.mov'
             _join_scenes(rendered, scenes, settings, joined)
             picture_input = ['-i', str(joined)]
+            audio_index = 0
         else:
-            listing = segment_root / "scenes.txt"
-            _concat_list(rendered, listing)
-            picture_input = ["-f", "concat", "-safe", "1", "-i", str(listing)]
+            picture_input = _cut_input([pair["video"] for pair in rendered], playlists, segment_root / "scenes.txt")
+            picture_input += _cut_input([pair["audio"] for pair in rendered], playlists)
+            audio_index = 1
         partial = output_dir / "video.partial.mp4"
-        audio_inputs, audio_filters, stem_labels = final_audio_arguments(settings, background, cursor, stems=stems)
+        audio_inputs, audio_filters, stem_labels = final_audio_arguments(
+            settings, background, cursor, stems=stems, audio_index=audio_index)
         native_input = []
         if settings["audio_tracks"] == "dual":
             native_parts = [_render_native_audio(scene, segment_root / f"scene_{i:04d}") for i, scene in enumerate(scenes)]
@@ -688,9 +709,9 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
         if audio_filters:
             args += ['-filter_complex', audio_filters, '-map', '[master]']
         else:
-            args += ['-map', '0:a:0']
+            args += ['-map', f'{audio_index}:a:0']
         if native_input:
-            args += ['-map', f"{1 + audio_inputs.count('-i')}:a:0",
+            args += ['-map', f"{audio_index + 1 + audio_inputs.count('-i')}:a:0",
                      '-metadata:s:a:0', 'handler_name=旁白混音', '-metadata:s:a:0', 'language=chi', '-disposition:a:0', 'default',
                      '-metadata:s:a:1', 'handler_name=原声', '-metadata:s:a:1', 'language=chi', '-disposition:a:1', '0']
         if text_renderer == "libass":
@@ -738,3 +759,5 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
         timeline.update(status="failed", error={"code": exc.code, "message": str(exc)})
         timeline_path.write_text(json.dumps(timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         raise
+    finally:
+        playlists.close()
