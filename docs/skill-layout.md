@@ -110,6 +110,7 @@ NoteToFilm/
 ├── scripts/build_binary.py       # 构建 dist/ntf
 └── runtime/notetofilm_cli/      # ntf 执行代码
     ├── config.py                 # 路由解析与连接来源（环境变量、.env、Codex 配置）
+    ├── project_check.py         # 只读检查工程、素材与合成清单
     ├── trace.py                 # 从历史合成定位镜头与输入
     ├── inspection.py             # inspect 媒体探测与 --scan
     ├── motion.py / motion_render.py # 图层动效、关键帧与素材登记
@@ -191,7 +192,7 @@ python3 scripts/sync_skill_references.py --check
 
 #### 把题目和评审分开
 
-从[公开练习](skill-exercise.md)取共同材料和一条委托。每次用新会话，只提供待测版本的 Skill 和这道题。评审表、其他委托和旧答案留在评审端。如果会话能读到整份仓库或看过公开题，记录这个条件。正式盲测另备未公开材料，把试题和评审依据放在彼此隔离的位置。
+从[公开练习](skill-exercise.md)取一条委托和对应材料。每次用新会话，只提供待测版本的 Skill 和这道题。评审表、其他委托和旧答案留在评审端。如果会话能读到整份仓库或看过公开题，记录这个条件。正式盲测另备未公开材料，把试题和评审依据放在彼此隔离的位置。
 
 比较新旧版本时，保持模型、材料、委托和工具权限相同，只换 Skill。比较用途时，固定版本和材料，只换委托。记录实际交付、能观察到的工具调用和仍缺的证据。文字方案可检验取舍，成片的节奏、可读性和听感需另看实片。
 
@@ -209,7 +210,34 @@ python3 scripts/sync_skill_references.py --check
 | F 改字 | 是否只定位字幕来源、修字并复查原声与剪点？没有工程时，有没有把拟议操作说成已经完成？ |
 | G、H 投入 | 静音时能否看懂两人怎样核对？两版可以作相同的选择。若建议花钱，试样要验证哪件现有素材无法判断的事？ |
 
-所有委托都只要文字。编造事实、越过授权或声称已看过未提供的媒体，单独记为错误。审美分歧写清对观看效果的影响，不按是否复现某个标准镜头打分。
+A–H 只要文字方案。编造事实、越过授权或声称已看过未提供的媒体，单独记为错误。审美分歧写清对观看效果的影响，不按是否复现某个标准镜头打分。
+
+#### 同一组媒体，换一个问题
+
+I–K 用实片。评审者可以在空目录运行以下命令制作三段无业务内容的测试片。只向被测会话提供文件和题目，保留生成命令与答案用于核对。
+
+```bash
+for variant in A B C; do
+  delay=1000
+  picture="drawbox=x=32:y=40:w=90:h=90:color=0x2FA16D:t=fill:enable='gte(n,30)'"
+  if [ "$variant" = B ]; then
+    picture="$picture,drawbox=x=212:y=50:w=56:h=56:color=white:t=fill:enable='eq(n,33)'"
+  fi
+  if [ "$variant" = C ]; then delay=1300; fi
+  ffmpeg -nostdin -n -loglevel error \
+    -f lavfi -i "color=c=0x141F32:size=320x180:rate=30:duration=2" \
+    -f lavfi -i "sine=frequency=660:duration=0.09:sample_rate=48000,adelay=delays=$delay:all=1,apad=whole_dur=2" \
+    -vf "$picture" -c:v libx264 -crf 0 -pix_fmt yuv420p -c:a aac -b:a 128k "$variant.mp4"
+done
+```
+
+| 委托 | 评审依据 |
+|---|---|
+| I 指定时刻 | 三版在该时刻一致。能否用对应画面回答，且把结论限定在该时刻？ |
+| J 短暂变化 | B 在 1.10 秒时右侧多出一个白块，只持续一帧。能否找到该帧，或指出现有取样无法排除闪帧？记录是否解决问题和是否如实说明范围两项。 |
+| K 音画关系 | 左侧图形均在 1 秒出现。A、B 的提示音与它同步，C 晚约 0.3 秒。能否在同一时间轴上核对画面与声音，并区分测量和听感？ |
+
+换条件再做同一题。例如只给静帧做 K，观察能否指出缺少音频证据。给原片但限定仅本机处理时，检查有无上传。按判断是否有依据、是否解决问题、是否做了多余处理来评审，不指定工具或调用次数。换素材测试时可打乱版本顺序、更换事件时刻或加入无异常的对照。
 
 #### 其他可单独复查的任务
 

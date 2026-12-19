@@ -5,11 +5,11 @@ description: "制作、替换、复用或比较视频图片和关键帧，处理
 
 # 图像制作
 
-先分清这次要比较已有图片、准备参考图，还是生成新图。按用户指定的用途和范围处理。首次使用核对[本机入口](references/runtime.md)，只查本次需要的[命令](references/commands.md)与[项目字段](references/project-format.md)。
+先分清这次要比较已有图片、准备参考图，还是生成新图。按用户指定的用途和范围处理。需要调用 CLI 时再核对[本机入口](references/runtime.md)，只查本次需要的[命令](references/commands.md)与[项目字段](references/project-format.md)。
 
 ## 看图与比较
 
-保留原件。大图优先看缩小的 JPEG，多张候选可用 `ntf compare a.png b.png c.png --output DIR` 在本地排成 `compare.jpg`，先看构图和差异。要核对小字、手部或精细结构时，再从原图用 `--crop` 局部放大。只做比较无需建项目、调用模型或先转存全套缩略图。细节见[画面与参考](references/image-design.md)。
+保留原件。现有图片看得清就直接比较。只看整体构图时，大图可缩成 JPEG，多张候选可用 `ntf compare a.png b.png c.png --output DIR` 排成 `compare.jpg`。核对小字、手部或精细结构时直接看原图，按需用 `--crop` 局部放大。只做比较无需建项目、调用生成通道或先转存整套缩略图。细节见[画面与参考](references/image-design.md)。
 
 ## 生成与采用
 

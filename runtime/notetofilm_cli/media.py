@@ -51,7 +51,7 @@ def _rate(value):
         return None
 
 
-def probe(path) -> dict:
+def probe(path, *, include_streams=False) -> dict:
     """Inspect an existing local file with ffprobe, including actual durations."""
     path = Path(path).expanduser().resolve()
     if not path.is_file():
@@ -86,6 +86,17 @@ def probe(path) -> dict:
         "path": str(path), "kind": kind, "format": fmt.get("format_name"),
         "has_audio": bool(audio), "size_bytes": path.stat().st_size,
     }
+    if include_streams:
+        # 仅供 inspect 使用，保留登记素材的原有元数据和工作流指纹。
+        info["video_stream_indices"] = [s["index"] for s in streams if s.get("codec_type") == "video"
+                                        and not s.get("disposition", {}).get("attached_pic")]
+        info["audio_streams"] = [
+            {"index": s["index"], "codec": s.get("codec_name"), "channels": s.get("channels"),
+             "sample_rate": _number(s.get("sample_rate")), "duration_seconds": _number(s.get("duration")),
+             "default": bool(s.get("disposition", {}).get("default")),
+             "language": s.get("tags", {}).get("language"), "name": s.get("tags", {}).get("handler_name")}
+            for s in streams if s.get("codec_type") == "audio"
+        ]
     format_duration = _number(fmt.get("duration"))
     if video:
         info.update(width=int(video.get("width", 0)), height=int(video.get("height", 0)),
@@ -142,26 +153,36 @@ def parse_timestamp(value: str) -> float:
 def read_subtitles(path) -> list[dict]:
     """Read existing SRT or simple WebVTT cues; never infer speech timings."""
     try:
-        content = Path(path).read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
+        lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeError) as exc:
-        raise NTFError("subtitle_unreadable", "Could not read UTF-8 subtitles.") from exc
-    if not content:
-        return []
-    blocks = re.split(r"\n\s*\n", content)
-    cues = []
-    for block in blocks:
-        lines = block.splitlines()
-        if lines[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
+        raise NTFError("subtitle_unreadable", "请确认字幕文件存在且使用 UTF-8 编码。", {"path": str(path)}) from exc
+    cues, block = [], []
+    for line_no, line in enumerate([*lines, ""], 1):
+        if line.strip():
+            block.append(line)
             continue
-        timing_index = next((i for i, line in enumerate(lines[:2]) if "-->" in line), None)
-        if timing_index is None:
-            raise NTFError("subtitle_invalid", "Subtitle cue is missing a timestamp line.")
-        left, right = lines[timing_index].split("-->", 1)
-        start = parse_timestamp(left)
-        end = parse_timestamp(right.strip().split()[0])
-        text = "\n".join(lines[timing_index + 1:]).strip()
+        if not block:
+            continue
+        rows, block = block, []
+        if rows[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
+            continue
+        timing = next((i for i, row in enumerate(rows[:2]) if "-->" in row), None)
+        location = {"path": str(path), "cue": len(cues) + 1, "line": line_no - len(rows) + (timing or 0)}
+        if timing is None:
+            raise NTFError("subtitle_invalid", "请补上字幕的起止时间行。", location)
+        left, right = rows[timing].split("-->", 1)
+        end_parts = right.split()
+        if not left.strip() or not end_parts:
+            raise NTFError("subtitle_invalid", "请在 --> 两侧分别填写开始时间和结束时间。", location)
+        try:
+            start, end = parse_timestamp(left), parse_timestamp(end_parts[0])
+        except NTFError as exc:
+            raise NTFError(exc.code, str(exc), location) from exc
+        except (ValueError, OverflowError) as exc:
+            raise NTFError("subtitle_invalid", "请检查字幕时间的小时数。", location) from exc
+        text = "\n".join(rows[timing + 1:]).strip()
         if end <= start or not text:
-            raise NTFError("subtitle_invalid", "Subtitle cues need positive duration and nonempty text.")
+            raise NTFError("subtitle_invalid", "字幕需要正文，且结束时间须晚于开始时间。", location)
         cues.append({"start_seconds": start, "end_seconds": end, "text": text})
     return cues
 

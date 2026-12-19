@@ -5,22 +5,23 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 
 # 剪辑、合成与交付
 
-从用户要检查或交付的版本开始。首次使用或环境变化时核对[本机入口](references/runtime.md)，只查所需的[命令](references/commands.md)与[项目格式](references/project-format.md)。单独检查已有文件可以直接运行 `inspect`、`sheet` 或 `compare`。
+从用户要检查或交付的版本开始。单独审看已有媒体无需建项目。需要调用 CLI 时再核对[本机入口](references/runtime.md)，按需查[命令](references/commands.md)与[项目格式](references/project-format.md)。
 
 ## 用证据审片
 
-用[交付检查](references/delivery.md)选检查方法。按目标尺寸和原速判断观众能否完成观看任务。例如教学停在操作反馈上有助于跟做，若要表现反应却切在反应前，才需要改剪点。分清可查的错误、本片目标落空和可选的改法。只改局部时关注该处、邻近剪点和受影响的后续时段。
+**如果这里真有问题，用现在的方法能发现吗？** 比构图可把画面并排看，判断动作要看到过程，评价配乐是否抢词要听到相应片段。按[检查目的](references/delivery.md)和工具实际提供的信息，选择直接读音视频、查看原图或联系表、在本机测量。涉及上传先核对授权，限本机处理的素材只用本地工具。
 
-- 概览可用 `sheet --adaptive`，必要时再查[局部变化与事件](references/review/focus.md)。已知应该发生什么时，可用 `sheet --events` 按最终时间核对出现、消失和保留的状态。静止、黑屏、静默或文字重叠可能有设计用途，结合上下文判断。
-- `inspect --scan` 读取 `scan` 下的各项，`web-render --text-scan` 读取 `counts` 和 `spans`。缺字段或命令失败时标为未取得对应结果。只记录实际发现的问题，说明检查过的版本、范围以及未看或未听的部分。
+能用同一版的已有证据回答，就不重复取图或重读全片。看不清小字、可能漏掉闪帧或某个动作时，针对相关时段和区域[补查细节](references/review/focus.md)。区分抽看、连续播放、实际听音和技术检查，说明影响结论的缺口。
+
+按目标尺寸和原速判断观众能否完成观看任务。例如教学停在操作反馈上有助于跟做，若要表现反应却切在反应前，才需要改剪点。分清可查的错误、本片目标落空和可选的改法。只改局部时关注该处、邻近剪点和受影响的后续时段。
 
 ## 需要制作或返修时
 
-先用 `ntf trace PROJECT` 找到对应合成版，再用 `--render ID --at 秒数` 或 `--render ID --scene 镜头ID` 查当时的输入。最终版另剪过时先按其时间表找对应动作。依据[时间与音轨](references/timeline.md)和实际媒体选择有效窗口。沿用已有分镜或自写工程的正文、画面源和时间表。显式合成使用[合成清单](references/manifest.md)，只有现成图音和顺序时不用补写虚构旁白或分镜。
+要从成片追溯修改入口时，用 `ntf trace PROJECT` 找到对应合成版，再用 `--render ID --at 秒数` 或 `--render ID --scene 镜头ID` 查当时的输入。最终版另剪过时先按其时间表找对应动作。依据[时间与音轨](references/timeline.md)和实际媒体选择有效窗口。沿用已有分镜或自写工程的正文、画面源和时间表。显式合成使用[合成清单](references/manifest.md)，只有现成图音和顺序时不用补写虚构旁白或分镜。
 
 - 图层、遮罩或路径可用[参数化动效](references/motion.md)，连续对象运动或复杂排版可用[代码动画](references/code-animation.md)。选定网页动画时核对逐词时间、事件先后和有效展示窗口。分屏、局部修复等处理见[本机工具箱](references/toolbox.md)。
 - 按作品选择原声、旁白、配乐、音效或静默。混音、旁白让位与原创配乐见[声音后期](references/sound-mix.md)。使用字幕或配字时核对字体、实际文字和可读时间。
-- 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。`--plan-only` 只做预排。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
+- 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。只想检查清单和时间安排时用 `ntf check PROJECT --manifest FILE`，需要保存预排记录时用 `ntf compose PROJECT --manifest FILE --plan-only`。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
 
 ## 交付
 

@@ -77,15 +77,15 @@ ntf install-info --require-audio --require-render --require-web
 
 ## 4. 看出片子哪里不对
 
-先看全片，再挑容易漏掉的地方复查。把下文的 `FILM`、`TIMELINE` 换成同一版的成片和时间表，联系表每次用新目录。
+问整片节奏时，连同声音看前后段落。已知某处可能闪了一帧，就查那个时段。能用客户端直接查看的素材，按授权和实际需要读取。下面的命令按问题选用。把下文的 `FILM`、`TIMELINE` 换成同一版的成片和时间表，联系表每次用新目录。
 
 - `ntf inspect FILM --scan`：`freeze` 是完全不动，`low_motion` 是几乎不动的区间（字和标签在变、人和镜头没动也算），`pace` 给中位镜长、剪点和低运动占比（`low_motion_share`，含有意的停留）。对照 direct Skill 片型配方里的“节奏起点”。
 - `ntf sheet FILM --cuts --fps 8 --timeline TIMELINE --output review/cuts` 在每个剪点和转场附近加密抽帧，找空白帧、混帧、接错的物件。
-- 声音：说话时配乐要比人声低 15 dB 以上，音效只给画面里发出声音的东西；量法见 compose Skill 的 `sound-mix.md`“检查”。听感要人用耳机确认。
+- 判断配乐是否盖住人声，复听最密集的一句和前后停顿。要找哪一层在抢词，可按 compose Skill 的 `sound-mix.md`「检查」分轨测量。只看电平时，发音和实际听感仍待核实。
 
 ### 检查指示灯是否按时变色
 
-先选取最多 48 个源帧看长片，接着看 2 到 4 秒的局部变化。没有时间表时省略 `--timeline TIMELINE`。
+不知道指示灯在哪段出现时，第一条命令用最多 48 个源帧找位置。已知只需核对第 2 到 4 秒，可直接使用第二条。没有时间表时省略 `--timeline TIMELINE`。
 
 ```bash
 ntf sheet FILM --adaptive --budget 48 --timeline TIMELINE --output review/overview
@@ -100,7 +100,7 @@ ntf sheet FILM --changes --start 2 --end 4 --fps 8 --output review/detail
 {"events":[{"time":2.4,"subject":"指示灯","expected":"绿灯亮，旧红灯熄灭","crop":[0.6,0.2,0.25,0.2]}]}
 ```
 
-运行 `ntf sheet FILM --events review/events.json --output review/light`。打开 `events_001.jpg` 看黄框、前一状态、指定时刻和后一状态。把 `crop` 省去就只看全景。要查持续不到 0.25 秒的闪烁，缩小时间窗口，用固定间隔的高帧率联系表复查。取样范围和限制见[命令说明](../shared/commands.md)。
+运行 `ntf sheet FILM --events review/events.json --output review/light`。打开 `events_001.jpg` 看黄框、前一状态、指定时刻和后一状态。把 `crop` 省去就只看全景。若闪烁出现在取样间隔里，提高 `--budget` 也找不回来。可另用 `ntf sheet FILM --start 2 --end 4 --fps 30 --output review/frames` 加密取帧。单独使用 `--events` 时不加 `--fps`。要排除单帧异常，还需确认覆盖了目标区间的每一帧。取样范围和限制见[命令说明](../shared/commands.md)。
 
 改的时候先判断问题在哪一层（direct Skill 的常见做法有诊断表），只改那一层；旁白、时间轴不动时，前后两版可以直接并排比较。
 

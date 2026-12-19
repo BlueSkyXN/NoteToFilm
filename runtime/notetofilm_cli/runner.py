@@ -127,8 +127,12 @@ def _register_outputs(project, action, attempt, files, audio_info=None):
 
 
 def _prepare_manifest(project, manifest):
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("scenes"), list):
+        raise NTFError("compose_invalid", "请在合成清单中提供 scenes 数组。")
     manifest = copy.deepcopy(manifest)
-    for scene in manifest.get("scenes", []):
+    for scene in manifest["scenes"]:
+        if not isinstance(scene, dict):
+            raise NTFError("compose_invalid", "scenes 中的每个镜头都需要是对象。")
         audio = scene.get("audio")
         if scene.get("subtitles") is False:
             continue
@@ -141,7 +145,6 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
     from .compose import compose
     rid = "r_" + uuid.uuid4().hex[:12]
     output_dir = project.root / "renders" / rid
-    output_dir.mkdir(parents=True)
     resolved = project.resolve(manifest)
     resolved = _prepare_manifest(project, resolved)
     snapshot = {"project": project.document, "storyboard": project.storyboard,
@@ -150,6 +153,7 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
         source = Path(manifest_path).resolve()
         if source.is_relative_to(project.root):
             snapshot["manifest_path"] = source.relative_to(project.root).as_posix()
+    output_dir.mkdir(parents=True)
     atomic_json(output_dir / "inputs.json", snapshot)
     result = compose(project.root, resolved, output_dir, render=render, stems=stems)
     normalized = {}

@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.11.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.12.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -166,11 +166,13 @@ ntf routes --config /path/to/routes.json
 | `assets/` | 实际取得的图像、视频与音频 |
 | `renders/` | 各版成片、清单和时间表 |
 
+接手工程时，可用 `ntf check PROJECT` 只读核对素材、采用关系和登记文件。检查一份剪辑清单时加 `--manifest FILE`，查看 `issues` 中的文件、字段和修正建议。需要保存时间表时再用 `compose --plan-only`。交付多音轨成片时，用 `ntf inspect FINAL_FILE --decode --all-streams` 检查各路音视频能否解码。各音轨都有声音要求时再加 `--audio-check`，详见[检查说明](shared/commands.md)。
+
 接手旧片时，先用 `ntf trace PROJECT` 核对合成版本。用 `ntf trace PROJECT --render ID` 看镜头表，加 `--at 12.4` 或 `--scene s03` 追到该版采用的画面、声音和字幕。秒数和镜头 ID 按实片替换。另行剪辑或混音的版本请保留最终时间表和[修改入口](.agents/skills/notetofilm-workflow/references/revision.md)。
 
 分镜驱动的项目改稿后重新 `ntf plan`，用 `ntf ready` 和 `ntf status` 查看受影响动作。已有脚本或素材可直接用 `ntf compose --manifest` 合成，保留编辑入口、时间表和最终文件。只改旁白时复用未受影响的画面。同一项目的写状态命令串行执行，远端已提交任务可以并行处理。
 
-支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。内容事实、动作连续性、节奏与观看效果在导演及审片阶段核对：`ntf sheet` 按时间生成带镜头标注的联系表，供 Agent 查看全片、剪点和指定时段；`ntf inspect --scan` 标出冻结、黑场和静音区间。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
+支持按现有图音直接合成、图片与视频混排、图层关键帧、裁切与变速、跨镜转场、字幕配字、背景轨、混音、双遍响度校准和审阅页。审片时，Agent 可以用客户端直接查看允许读取的音视频。判断动作和声音的衔接要保留前后过程，横向比较可用 `ntf sheet` 或 `ntf compare` 并排看画面，查冻结、黑场和静音区间可用 `ntf inspect --scan`。需要准确又连续的图解动画时，可以写一个按时间绘制的网页，用 `ntf web-render` 逐帧渲染为项目素材（需要 `web` 可选依赖与 Chromium 或 Chrome）。
 
 长片可用 `ntf sheet film.mp4 --adaptive --budget 48 --output overview` 选取最多 48 个不同的源帧。图解中的节点、状态灯或数字变化很小，试用 `ntf sheet film.mp4 --changes --output details` 查看全景位置和前后放大图。已知某处应当出现什么时，用 `--events` 核对指定时点，即使那里没有检测到变化。需要 `render`，用法见[审片示例](docs/tutorial.md#4-看出片子哪里不对)。
 

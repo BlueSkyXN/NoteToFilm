@@ -5,7 +5,7 @@ description: "按动作要求或参考图制作视频片段，支持选片、局
 
 # 视频片段制作
 
-已有任务先按[恢复方法](references/resume.md)查原动作。只做选片时直接看[选片与动作验收](references/footage-review.md)。首次使用核对[本机入口](references/runtime.md)，按需查[命令](references/commands.md)和[项目格式](references/project-format.md)。
+已有任务先按[恢复方法](references/resume.md)查原动作。只做选片时按[选片与动作验收](references/footage-review.md)判断。比造型可并排看对应帧，选动作要看从起势到结果的过程。需要调用 CLI 时再核对[本机入口](references/runtime.md)，按需查[命令](references/commands.md)和[项目格式](references/project-format.md)。
 
 ## 选择制作方法
 

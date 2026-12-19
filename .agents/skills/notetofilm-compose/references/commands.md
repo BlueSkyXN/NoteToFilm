@@ -2,7 +2,7 @@
 
 先按操作查表。要查细节，按命令名定位下方小节或运行 `ntf <命令> --help`。首次使用或环境变化时按 `runtime.md` 确认 `ntf` 入口。同一环境和版本可复用已核实的信息。示例中的路径、时间、裁区和预算按实际任务替换。省略参数时按命令默认值或项目设置执行，具体范围以当前版本为准。
 
-命令成功时向 stdout 输出 JSON。发生错误时 stdout 为空，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
+命令成功时向 stdout 输出 JSON。`check`、`inspect`、`install-info` 完成检查且 `verification.passed` 为 `false` 时，报告仍在 stdout，退出码为 2。命令无法完成时，错误 JSON 写到 stderr，形如 `{"error": {"code": …, "message": …, "details": …}}`，退出码为 2；要读取 stderr 才能拿到 `code`、`message` 和具体信息。`run` 中有动作失败、结果不明或被中断时，结果仍在 stdout 的 `executed[]` 里，退出码同样是 2；Ctrl-C 中断时 `code` 为 `interrupted`，退出码 130。不把错误输出当成媒体结果。
 
 公司调用失败时读取 `details.diagnostic`：`category` 是错误类别，`submission_outcome` 表示提交结果是否确定，`request_id` 用于关联网关记录，`next_action` 给出处理方向。`reported_layer` 仅记录响应声明的层级；404 不能直接推定模型不支持。生成结果为 unknown 时先核查任务或用量，已有任务 ID 时继续原任务。
 
@@ -19,6 +19,7 @@
 | 估算旁白或应用实测片长 | `ntf timing PROJECT --mode estimate` / `ntf timing PROJECT --apply --min-seconds 4 --max-seconds 15 --preserve-planned` |
 | 给代码动画页面导出镜头窗口与逐词时间 | `ntf timing PROJECT --apply --js animation/film/film-timing.js` |
 | 看当前可执行项 | `ntf ready PROJECT` |
+| 只读核对工程，可附带合成清单 | `ntf check PROJECT [--manifest FILE]` |
 | 看进展与输入变化 | `ntf status PROJECT` |
 | 列出合成版本和预排记录 | `ntf trace PROJECT` |
 | 查一版的镜头及输入快照位置 | `ntf trace PROJECT --render ID` |
@@ -30,11 +31,12 @@
 | 单独生成媒体 | `ntf generate PROJECT --request FILE --config FILE` |
 | 单独配音 | `ntf audio PROJECT --text TEXT --voice zh-CN-XiaoxiaoNeural` |
 | 按明确清单合成 | `ntf compose PROJECT --manifest FILE` |
-| 只计算合成方案 | `ntf compose PROJECT --manifest FILE --plan-only` |
+| 保存预排记录和时间表，跳过编码 | `ntf compose PROJECT --manifest FILE --plan-only` |
 | 合成并另存旁白轨与每层背景声 | `ntf compose PROJECT --manifest FILE --stems` |
 | 制作参数化动效素材 | `ntf motion PROJECT --manifest FILE [--scene ID]` |
 | 动效预检与压缩预览 | `ntf motion PROJECT --manifest FILE --plan-only` / `--preview-only --preview-time SECONDS` |
-| 探测媒体、完整解码与JPEG抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
+| 解码全部音视频流并逐轨验收声音 | `ntf inspect FILE --decode --all-streams --audio-check` |
+| 探测媒体、解码首条画面和音轨并抽帧 | `ntf inspect FILE --decode --frames 3 --output DIR --max-width 960` |
 | 标出冻结、低运动、黑场和静音区间，统计剪点与镜长 | `ntf inspect FILE --scan [--timeline TIMELINE] [--hold 16.5-20] [--low-motion-seconds 1.5]` |
 | 看声音：频段平衡、重拍前的呼吸、波形与频谱图 | `ntf inspect FILE --audio-check [--drop 15 --beat-seconds 0.5] --output DIR` |
 | 按时间看视频的联系表 | `ntf sheet FILE --output DIR [--timeline TIMELINE] [--fps 2]` |
@@ -42,7 +44,7 @@
 | 长片概览，限制查看的源帧数 | `ntf sheet FILE --adaptive --budget 48 --output DIR [--timeline TIMELINE]` |
 | 看局部变化的全景位置和前后放大图 | `ntf sheet FILE --changes --start 12 --end 16 --output DIR` |
 | 按设计时点核对动作和文字 | `ntf sheet FILE --events events.json --output DIR [--adaptive]` |
-| 多个视频同时刻并排、候选图宫格 | `ntf compare A.mp4 B.mp4 --at 3 --at 9 --output DIR` / `ntf compare a.png b.png c.png --output DIR` |
+| 并排看指定时刻的画面、比较候选图 | `ntf compare A.mp4 B.mp4 --at 3 --at 9 --output DIR` / `ntf compare a.png b.png c.png --output DIR` |
 | 剪点两侧叠图核对位置 | `ntf compare prev.mp4@11.0 next.mp4@0.1 --overlay --output DIR` |
 | 局部放大查小字和细节 | `ntf compare clip.mp4@12.2 --crop 0.1,0.75,0.45,0.15 --cell-width 640 --output DIR` |
 | 看每个剪点前后 | `ntf sheet FILE --output DIR --timeline TIMELINE --cuts --fps 8` |
@@ -67,7 +69,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `routes`、`generate`、`run`接受`--config ROUTES`，也可设置 `NTF_CONFIG`。ROUTES保存模型、协议、能力和认证环境变量名，不含密钥。密钥取认证引用的环境变量；环境变量没有设置时，命令启动时读入 `.env`（读取顺序见 `runtime.md`）。地址依次取 ROUTES 里直接写的 `base_url`、`base_url_env` 指向的环境变量，以及连接声明 `codex_provider` 时即时读取的 Codex 配置；`routes` 显示每条路由的来源和实际读取的 `env_files`。需要临时使用另一份私有连接时加 `--connections-file PRIVATE`，它只提供匹配connection ID的base_url及credentials.api_key，仅在当前操作内绑定，不复制私有文件、不导出密钥，也不覆盖模型与协议路径。
 
-需要当前客户端提供的文件读取、生图或视频工具时由 Agent 直接调用。取得实际媒体文件后用 `ntf import` 登记和采用；不要宣称 Python 可以执行任意 `SKILL.md` 或自动访问客户端专有工具。
+客户端提供的图片、视频和音频工具由 Agent 在授权范围内直接调用，运行 Python 命令不会自动获得这些工具。只查看或比较已有媒体无需建项目或导入文件。外部素材要在工程中登记和采用时再用 `ntf import`。
 
 ## 执行与续做 · run、generate
 
@@ -94,6 +96,14 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 `status --usage` 按路由、模型和媒体类型汇总。`attempts` 和 `by_status` 统计本地尝试。`submissions` 分列已受理（`accepted`）、已拒绝（`rejected`）、未发送（`not_sent`）和结果未知（`unknown`）。`outputs` 统计已经登记的同类素材，包括后续选片失败时已取得的素材。
 
 `used_in_renders` 是各版已编码成片直接引用的不同素材数，支持素材 ID、采用位，以及与登记路径和 SHA-256 都吻合的文件引用。`video_seconds` 与 `used_video_seconds` 分别累计全部生成源片和其中被引用源片的完整时长。某一版实际截取的源片秒数见该版 `timeline.json` 中的 `source_used_seconds`。复制进动画页面或加工后重新导入的素材单独登记。`missing_render_inputs` 列出缺少可读输入清单的成片，其引用量待核。费用按通道账单核对。
+
+## 只读核对工程 · check
+
+`ntf check PROJECT` 检查项目文件结构、已有分镜、工作流依赖和设置变更，逐个核对登记素材的文件与 SHA-256、采用位和动作引用，检查已登记合成的时间表、视频和字幕路径。大工程的耗时与素材总量有关。检查不刷新状态、不登记合成、不执行生成动作。计划中尚待生成的采用位列入 `pending`，完成进度另看 `status`。
+
+`ntf check PROJECT --manifest FILE` 另按 `compose` 的规则解析显式清单、探测本机媒体并计算镜头、转场、字幕和背景声窗口。清单路径相对当前工作目录，里面的媒体路径相对工程。通过时 `manifest` 列出镜头数量和预计总时长。要保存预排，请用 `compose --manifest FILE --plan-only`。字体、实际编码和成片解码需另行验证。
+
+从 `issues` 读取 `file`、`path`、`severity`、`code`、`message`、`details`。先修正错误再复查，引用或时间计算受阻时，依赖它的后续检查可能尚未执行。`summary` 汇总错误和提醒。有错误时退出码为 2，仅有提醒时为 0。例如 `output.widht` 会提示改为 `width`。同轨字幕重叠会给出 `subtitle_overlap` 提醒和秒数，转场导致两镜旁白字幕冲突仍会报错。旧版缺少输入快照时可继续按时间表追溯。
 
 ## 追溯已有合成 · trace
 
@@ -124,6 +134,12 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 `normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
 
 ## 媒体与声音检查 · inspect
+
+`inspect FILE` 的 `audio_streams` 按文件顺序列出音轨的流索引、编码、声道数、采样率、时长和默认标记。流本身未声明时长时该项为 null。首条音轨可能与播放器默认选择不同。
+
+- `--decode` 严格解码首条画面和首条音轨。加 `--all-streams` 覆盖全部音视频流，排除封面、字幕和数据流。`decode_stream_indices` 给出选中的文件流索引。解码报错或所选流没有输出时，查看 `full_decode` 和 `decode_error.details.stderr`。
+- `--all-streams` 扩大已请求检查的范围。配 `--scan` 时在各音轨的 `silence` 中列出静音区间，配 `--audio-check` 或 `--expect-loudness-lufs` 时分别测量电平与响度，同一组阈值用于每条音轨。按 `verification.checks[].stream_index` 找到未达到要求的轨道。允许个别音轨静音时，先用 `--scan` 定位。
+- 顶层电平、响度、静音区间及频段、重拍分析、波形和频谱图对应首条音轨。画面扫描、变化分析仍看首条画面。
 
 `inspect --expect-width W --expect-height H --expect-fps FPS --expect-duration SECONDS --duration-tolerance .1 --expect-audio yes`核对实际规格；`--audio-check`测量音量和响度。`--min-mean-dbfs`、`--max-peak-dbfs`控制静音和样本峰值判定，`--expect-loudness-lufs`及`--loudness-tolerance`控制整体响度判定。返回verification.checks；任何指定检查失败时退出码为2。无验收参数时只探测，不声明质量通过。
 
@@ -158,7 +174,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 ## 多图和跨版对照 · compare
 
-`compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。只比较已有文件时直接运行，无需初始化项目。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
+`compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。对比图不含声音和取样点之间的过程。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
 
 ## 审阅入口 · preview、serve
 

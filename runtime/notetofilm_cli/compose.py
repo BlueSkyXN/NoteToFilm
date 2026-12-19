@@ -53,10 +53,26 @@ def _transition(raw, fps):
             'frames': frames, 'allow_narration_overlap': allow}
 
 
+OUTPUT_FIELDS = (
+    "width", "height", "fps", "subtitles_mode", "audio_tracks", "subtitle_font", "subtitle_font_size",
+    "subtitle_renderer", "subtitle_font_file", "subtitle_font_index", "audio_loudness_lufs", "audio_true_peak_db",
+)
+
+
 def _settings(manifest):
     raw = manifest.get("output", {})
     if not isinstance(raw, dict):
         raise NTFError("compose_invalid", "output must be an object.")
+    from .audio_post import _one_typo_apart
+    for key in raw:
+        if key in OUTPUT_FIELDS or not isinstance(key, str):
+            continue
+        # 与背景轨相同，仅拦截明显的拼写错误，给扩展字段留下空间。
+        match = next((name for name in OUTPUT_FIELDS
+                      if _one_typo_apart(key.lower().replace("_", ""), name.replace("_", ""))), None)
+        if match:
+            raise NTFError("unknown_field", f"无法识别 output.{key}，请核对是否要写 {match}。",
+                           {"field": key, "path": f"output.{key}", "suggested": match})
     width, height = raw.get("width", 1920), raw.get("height", 1080)
     for name, value in (("width", width), ("height", height)):
         if isinstance(value, bool) or not isinstance(value, int) or value < 16 or value > 8192 or value % 2:
@@ -502,17 +518,23 @@ def _embed_subtitles(source, tracks, output):
     run_media_command(args + ["-movflags", "+faststart", str(output)])
 
 
-def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False) -> dict:
-    """Plan and optionally render an explicit scene manifest.
+def _subtitle_warnings(timeline):
+    # 两条独立字幕轨可以同时出现。每条轨上用结束最晚的一条检查嵌套重叠。
+    for track in ("subtitles", "native_subtitles"):
+        previous = None
+        for cue in timeline[track]:
+            if previous and cue["start_seconds"] < previous["end_seconds"] - 1e-6:
+                yield {"code": "subtitle_overlap", "severity": "warning", "path": track,
+                       "message": "同轨字幕重叠，请核对两条字幕是否需要同时显示。",
+                       "details": {"scene_id": cue["scene_id"], "previous_scene_id": previous["scene_id"],
+                                   "start_seconds": cue["start_seconds"],
+                                   "end_seconds": min(previous["end_seconds"], cue["end_seconds"])}}
+            if not previous or cue["end_seconds"] > previous["end_seconds"]:
+                previous = cue
 
-    A video may be trimmed to a known narration window. Extending past its end
-    needs ``hold: true``; this holds only the final image and pads native sound
-    with silence. Subtitle times are local to narration by default, or local to
-    the scene for native audio; ``subtitles_offset_seconds`` overrides that offset.
-    ``stems`` also writes the scene audio and each background layer as WAV files.
-    """
-    root = Path(project_root).expanduser().resolve()
-    output_dir = project_path(root, output_dir, must_exist=False)
+
+def plan_timeline(root, manifest):
+    """按合成时同样的媒体元数据和时间规则计算，不创建输出目录或写入工程。"""
     if not isinstance(manifest, dict) or not isinstance(manifest.get("scenes"), list) or not manifest["scenes"]:
         raise NTFError("compose_invalid", "Manifest must contain a nonempty scenes list.")
     if manifest.get("transitions"):
@@ -553,17 +575,39 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     cues.sort(key=lambda cue: (cue["start_seconds"], cue["end_seconds"]))
     native_cues = sorted((cue for scene in scenes for cue in scene["native_subtitles"]),
                          key=lambda cue: (cue["start_seconds"], cue["end_seconds"]))
-    from .audio_post import plan_background, final_audio_arguments
+    from .audio_post import plan_background
     voice_windows = [(s['start_seconds'] + s['audio']['start_seconds'],
                       s['start_seconds'] + s['audio']['start_seconds'] + s['audio']['duration_seconds'])
                      for s in scenes if s['audio']]
     background = plan_background(root, manifest.get('background_audio'), cursor, cache, voice_windows)
+    timeline = {"schema_version": 1, "status": "planned", "output": settings, "duration_seconds": cursor,
+                "scenes": scenes, "subtitles": cues, "native_subtitles": native_cues,
+                "background_audio": background,
+                "timing_source": "actual media metadata; output windows rounded up to complete frames"}
+    return timeline, {Path(path) for path in cache}
+
+
+def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool = True, stems: bool = False) -> dict:
+    """Plan and optionally render an explicit scene manifest.
+
+    A video may be trimmed to a known narration window. Extending past its end
+    needs ``hold: true``; this holds only the final image and pads native sound
+    with silence. Subtitle times are local to narration by default, or local to
+    the scene for native audio; ``subtitles_offset_seconds`` overrides that offset.
+    ``stems`` also writes the scene audio and each background layer as WAV files.
+    """
+    root = Path(project_root).expanduser().resolve()
+    output_dir = project_path(root, output_dir, must_exist=False)
+    from .audio_post import final_audio_arguments
+    timeline, inputs = plan_timeline(root, manifest)
+    scenes, settings, cursor = timeline["scenes"], timeline["output"], timeline["duration_seconds"]
+    cues, native_cues = timeline["subtitles"], timeline["native_subtitles"]
+    background = timeline["background_audio"]
     video_path = output_dir / "video.mp4"
     timeline_path = output_dir / "timeline.json"
     subtitle_path = output_dir / "subtitles.srt" if cues and settings["subtitles_mode"] != "none" else None
     native_subtitle_path = (output_dir / "native_subtitles.srt"
                             if native_cues and settings["subtitles_mode"] != "none" else None)
-    inputs = {Path(path) for path in cache}
     inputs.update(Path(s["subtitles_path"]) for s in scenes if s["subtitles_path"])
     inputs.update(Path(s["native_subtitles_path"]) for s in scenes if s["native_subtitles_path"])
     for generated in (video_path, timeline_path, subtitle_path, native_subtitle_path):
@@ -576,10 +620,6 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     if output_dir.exists() and not output_dir.is_dir():
         raise NTFError("compose_invalid", "output_dir is not a directory.")
     output_dir.mkdir(parents=True, exist_ok=True)
-    timeline = {"schema_version": 1, "status": "planned", "output": settings, "duration_seconds": cursor,
-                "scenes": scenes, "subtitles": cues, "native_subtitles": native_cues,
-                "background_audio": background,
-                "timing_source": "actual media metadata; output windows rounded up to complete frames"}
     if subtitle_path:
         subtitle_path.write_text(subtitles_text(cues), encoding="utf-8")
     if native_subtitle_path:
@@ -590,6 +630,9 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
               "native_subtitles_path": str(native_subtitle_path) if native_subtitle_path else None,
               "audio_tracks": settings["audio_tracks"],
               "duration_seconds": cursor, "scenes": scenes, "rendered": False}
+    warnings = list(_subtitle_warnings(timeline))
+    if warnings:
+        result["warnings"] = warnings
     if not render:
         return result
     # Check the actual renderer before spending time encoding all scene segments.

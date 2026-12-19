@@ -5,4 +5,4 @@
 - **镜长和切换**　参考片同样跑 `ntf inspect REF --scan`，不用建项目，读 `scan.pace` 的每分钟切换次数和中位镜长。这两项可以直接跨来源比较。
 - **运动量**　`low_motion` 量的是帧差，读数和画面来源有关。自测时，几支代码渲染片的低运动占比比光流量出的近乎静止高 15–20 个百分点，一支外部参考片两者接近。同源的几版可以用它比。跨来源比较时，在[测量脚本](../../scripts/measure_motion.py)所在目录运行 `python3 measure_motion.py 本片.mp4 参考片.mp4 --output DIR/motion.json`。它用光流把画面运动分成镜头运动（推拉摇移）和画内运动，给出近乎静止的占比和区间 `still_runs`。
 - **运行环境**　脚本在 Agent 当前用的 Python 里运行，需要 OpenCV 和 NumPy。先用 `python3 -c "import cv2, numpy"` 检查。缺了先问用户，再按脚本的提示在独立环境里装 `opencv-python-headless`，不要装进已有 `opencv-python` 的环境。
-- **读法**　画内运动也包括叠加的字和线条动画，人有没有在动仍要看联系表。`still_runs` 列出的区间用 `ntf sheet --start --end` 去看那几秒。阈值是自定的，数字只用于同一量法下的相对比较。
+- **读法**　画内运动也包括叠加的字和线条动画。要判断人物有没有动，回到 `still_runs` 指出的区间观察人物本身。直接看动作过程可判断停顿和速度，用 `ntf sheet FILM --start 2 --end 4 --fps 4 --output DIR` 并排看姿势有助于分辨是人动、镜头动还是字在动。阈值是自定的，数字只用于同一量法下的相对比较。

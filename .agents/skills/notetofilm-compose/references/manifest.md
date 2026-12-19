@@ -45,7 +45,7 @@ native/mix 中采用的原声同步变速并保持音高；独立旁白保持原
 
 程序会检查独立旁白是否同时讲话、两镜字幕是否重叠。需要两段旁白同时出现时可明确 `allow_narration_overlap:true`，字幕仍须安排在可读窗口。通常先用尾部停顿和下一镜的开头余量容纳转场，再看实际衔接。`timing --apply` 和 compose 时间表均计入转场重叠。
 
-`--plan-only` 返回安排而不进行实际编码。要求 MP4 时必须完成实际合成并取得输出文件。
+`ntf check PROJECT --manifest FILE` 只读检查清单。按 `issues` 里的字段位置、字幕行号或重叠时段核对，输出设置如 `output.widht` 会提示正确拼写。需要保存预排、时间表和旁挂字幕时用 `ntf compose PROJECT --manifest FILE --plan-only`。要求 MP4 时必须完成实际合成并取得输出文件。
 # 图片、视频与独立音轨混排
 
 以下素材先通过 `ntf import` 导入到采用位置。使用 `--plan-only` 检查实际时长，再执行合成。`mix` 默认压低原声；需要准确声音比例时直接写音量。

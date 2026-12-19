@@ -114,7 +114,7 @@ ntf web-render PROJECT --page animation/demo/hybrid.html --scene demo --subframe
    质感参数：`--dpr 2` 超采样后缩回项目画幅，细线和小字更干净，渲染约慢 3 倍；`--subframes 4` 每帧平均 4 个子帧得到运动模糊（`--shutter` 调快门比例，默认 0.5），渲染时间乘以子帧数；`--grain 4–8` 在编码时叠加随时间变化的颗粒，不在页面里逐帧画噪点；颗粒会让文件大幅变大，使用前看 [motion-craft.md](motion-craft.md) 第 9 节。
    试改可用 `--subframes 1` 或 `2`，需要更平滑的运动模糊时可试 `4`。改动局限在原时间表的几个区间时，可重复传 `--range 开始-结束`，只补绘这些区间，整片仍需重新编码。局部重渲需要 Pillow，画幅、时长和 `--dpr`、`--subframes`、`--shutter` 要与已采用版本一致。配音变化影响后续时点时，重新计算受影响的窗口，必要时整段重渲。
 4. 合成清单按 `{"selection": "web.s02"}` 引用。
-5. 用 `ntf sheet` 检查关键变化的时点，以及文字是否裁切或重叠。
+5. 在成片上核对关键变化的时点。检查文字裁切或重叠时看清晰原帧，需要并排比较多个时刻时可用 `ntf sheet`。
 
 文字检查和 `ntf inspect --scan` 给的是线索，逐条判断，不以清零为目标：
 
