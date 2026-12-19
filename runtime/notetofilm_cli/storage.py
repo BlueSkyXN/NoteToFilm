@@ -9,7 +9,7 @@ import stat
 
 from .errors import NTFError
 from .io import file_digest, project_lock, read_json
-from .segments import POOL, cache_references
+from .segments import POOL, cache_name, cache_references
 from .trace import load_render
 
 
@@ -20,6 +20,7 @@ def _temporary(timeline, reuse, index):
     cached = set(reuse.get("scene", [])) | set(reuse.get("picture", []))
     sound_hits = set(reuse.get("scene", [])) | set(reuse.get("audio", []))
     transition = False
+    audio_formats = set()
     for i, scene in enumerate(timeline["scenes"]):
         folder = f"segments/scene_{i:04d}"
         transition |= scene.get("transition", {}).get("type", "cut") != "cut"
@@ -28,6 +29,8 @@ def _temporary(timeline, reuse, index):
             for j in range(len(scene["visuals"])):
                 yield f"{folder}/visual_{j:04d}.mov"
         entry = index.get(scene["id"], {})
+        if entry.get("format") == 2 and cache_name(entry, "audio"):
+            audio_formats.add(entry.get("audio_format", "wav"))
         if (entry.get("format") == 2 and scene["id"] not in sound_hits
                 and scene.get("audio_policy") in ("native", "mix")):
             yield f"{folder}/source/native.txt"
@@ -41,6 +44,8 @@ def _temporary(timeline, reuse, index):
             for j in range(len(scene["visuals"])):
                 yield f"{folder}/native_{j:04d}.wav"
     yield "segments/joined.mov" if transition else "segments/scenes.txt"
+    if not transition and len(audio_formats) > 1:
+        yield "segments/mixed_full.wav"
     if dual:
         yield "segments/native_full.wav"
     pillow = output.get("selected_text_renderer") == "pillow"
@@ -317,7 +322,12 @@ def _scan(project, *, details=False, render_id=None):
               "cleanable_bytes": sum(i.st_size for i in candidates.values()), "protected": protected,
               "skipped": skipped, "blocked_renders": blocked, "unreadable_records": invalid}
     present = shared.keys() & files.keys()
+    audio_formats = {}
+    for name in sorted(present):
+        if shared[name]["layer"] == "audio":
+            _count(audio_formats, shared[name]["audio_format"], files[name].st_size)
     result["shared_cache"] = {"files": len(present), "bytes": sum(files[k].st_size for k in present),
+                              "audio_formats": audio_formats,
                               "references": sum(shared[k]["references"] for k in present),
                               "missing_files": len(shared) - len(present)}
     if details:

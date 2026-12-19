@@ -40,6 +40,9 @@ def run():
     for name in [key for key in os.environ if key.startswith(('NTF_CPA_', 'NTF_UNIAPI_', 'NTF_COMPANY_'))]:
         os.environ.pop(name)
     sys.path.insert(0, str(ROOT / 'runtime'))
+    from notetofilm_cli.segments import flac_support
+    if not all(flac_support().values()):
+        raise SystemExit('严格回归需要 FFmpeg 支持 FLAC 编码、解码和文件读写。')
     with tempfile.TemporaryDirectory(prefix='ntf-test-codex-', ignore_cleanup_errors=True) as codex_home:
         os.environ['CODEX_HOME'] = codex_home
         suite = unittest.defaultTestLoader.discover(str(ROOT / 'tests/cli'))

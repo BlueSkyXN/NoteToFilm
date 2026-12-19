@@ -1,6 +1,6 @@
 """Render project-local images/video and independent audio with FFmpeg.
 
-Inputs are never changed. Separate WAV tracks use PCM audio so that joining
+Inputs are never changed. Separate tracks use lossless audio so that joining
 many scenes does not accumulate independent AAC encoder padding. AAC encoding
 happens once, when the final MP4 is written. Overlap transitions are explicit.
 """
@@ -394,9 +394,16 @@ def _render_picture(scene, settings, directory):
     return picture
 
 
-def _render_sound(scene, directory):
+def _sound_codec(output):
+    if output.suffix == ".flac":
+        # concat 沿用首段的解码参数。固定块长，避免后面的镜头因块更大而丢失声音。
+        return ["-map_metadata", "-1", "-c:a", "flac", "-compression_level", "5",
+                "-sample_fmt", "s16", "-frame_size", "4608", "-metadata_header_padding", "0"]
+    return ["-c:a", "pcm_s16le"]
+
+
+def _render_sound(scene, output):
     """在镜头内处理原声和旁白，独立原声轨仍使用满音量。"""
-    output = directory / "audio.wav"
     duration = _seconds(scene["duration_seconds"])
     policy = scene["audio_policy"]
     args = _ffmpeg()
@@ -404,10 +411,10 @@ def _render_sound(scene, directory):
         args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={duration}"]
     else:
         if policy in ("native", "mix"):
-            native = _render_native_audio(scene, directory / "source", volume=scene["native_volume"])
+            native = _render_native_audio(scene, output.parent / "source", volume=scene["native_volume"],
+                                          destination=output if policy == "native" else None)
             if policy == "native":
-                native.replace(output)
-                return output
+                return native
             args += ["-i", str(native)]
         audio = scene["audio"]
         delay = int(math.floor(audio["start_seconds"] * 48000 + 0.5))
@@ -421,23 +428,25 @@ def _render_sound(scene, directory):
             filters += (f";[0:a:0][voice]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
                         f"alimiter=limit=0.95:level=0:latency=1,apad,atrim=duration={duration}[a]")
         args += ["-filter_complex", filters, "-map", "[a]" if policy == "mix" else "[voice]"]
-    run_media_command(args + ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-t", duration, str(output)])
+    run_media_command(args + _sound_codec(output) + ["-ar", "48000", "-ac", "2", "-t", duration, str(output)])
     return output
 
 
-def _render_scene(scene, settings, directory, cached=None):
+def _render_scene(scene, settings, directory, audio_format, cached=None):
     directory.mkdir(parents=True, exist_ok=True)
     cached = cached or {}
     video, audio = cached.get("video"), cached.get("audio")
+    sound = directory / f"audio.{audio_format}"
     # 旧版镜头缓存是含声 MOV。首次沿用时抽取两条流，原文件保持原样。
     if "picture" in cached:
         video = directory / "video.mov"
         run_media_command(_ffmpeg() + ["-i", str(cached["picture"]), "-map", "0:v:0", "-c:v", "copy", str(video)])
     if "scene" in cached:
-        audio = directory / "audio.wav"
-        run_media_command(_ffmpeg() + ["-i", str(cached["scene"]), "-map", "0:a:0", "-c:a", "copy", str(audio)])
+        audio = sound
+        run_media_command(_ffmpeg() + ["-i", str(cached["scene"]), "-map", "0:a:0"]
+                          + _sound_codec(audio) + [str(audio)])
     return {"video": video or _render_picture(scene, settings, directory),
-            "audio": audio or _render_sound(scene, directory)}
+            "audio": audio or _render_sound(scene, sound)}
 
 
 def _cut_input(paths, stack, listing=None):
@@ -453,7 +462,7 @@ def _cut_input(paths, stack, listing=None):
 
 def _join_scenes(paths, scenes, settings, output):
     """Join already timed scene tracks; overlap video and audio by the same frames."""
-    args = _ffmpeg()
+    args = _ffmpeg() + ["-max_error_rate", "0"]
     graph = []
     for index, pair in enumerate(paths):
         args += ['-i', str(pair["video"]), '-i', str(pair["audio"])]
@@ -481,7 +490,7 @@ def _join_scenes(paths, scenes, settings, output):
     run_media_command(args)
 
 
-def _render_native_audio(scene, directory, *, volume=1):
+def _render_native_audio(scene, directory, *, volume=1, destination=None):
     """按画面裁切、变速和停留窗口生成对应的原声音轨。"""
     directory.mkdir(parents=True, exist_ok=True)
     parts = []
@@ -505,15 +514,16 @@ def _render_native_audio(scene, directory, *, volume=1):
         parts.append(output)
     listing = directory / "native.txt"
     _concat_list(parts, listing)
-    final = directory / "native.wav"
-    run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing), "-c", "copy",
-                                    "-t", _seconds(scene["duration_seconds"]), str(final)])
+    final = destination or directory / "native.wav"
+    codec = _sound_codec(final) if final.suffix == ".flac" else ["-c", "copy"]
+    run_media_command(_ffmpeg() + ["-f", "concat", "-safe", "1", "-i", str(listing)] + codec
+                      + ["-t", _seconds(scene["duration_seconds"]), str(final)])
     return final
 
 
 def _join_audio(paths, scenes, output):
     """Join scene audio with the same cuts and crossfades as the picture."""
-    args, graph = _ffmpeg(), []
+    args, graph = _ffmpeg() + ["-max_error_rate", "0"], []
     for index, path in enumerate(paths):
         args += ["-i", str(path)]
         graph.append(f"[{index}:a:0]asetpts=PTS-STARTPTS[a{index}]")
@@ -679,10 +689,21 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
     segment_root.mkdir(exist_ok=True)
     playlists = ExitStack()
     try:
+        from .segments import flac_support
+        support = reuse.flac if reuse else flac_support()
+        audio_format = "flac" if support["read"] and support["write"] else "wav"
         rendered = []
+        wrote_wav = False
         for i, scene in enumerate(scenes):
             cached = reuse.lookup(manifest["scenes"][i], scene, settings) if reuse else None
-            rendered.append(_render_scene(scene, settings, segment_root / f"scene_{i:04d}", cached))
+            if audio_format == "wav" and not (cached and "audio" in cached):
+                wrote_wav = True
+            rendered.append(_render_scene(scene, settings, segment_root / f"scene_{i:04d}", audio_format, cached))
+        if wrote_wav:
+            result.setdefault("warnings", []).append({
+                "code": "flac_unavailable", "severity": "warning", "path": "segment_cache",
+                "message": "当前 FFmpeg 缺少 FLAC 读写支持，新生成的镜头声音已使用无损 WAV。",
+                "details": support})
         if track_files is not None:
             track_files.extend(rendered)
         if reuse:
@@ -692,20 +713,30 @@ def compose(project_root: Path, manifest: dict, output_dir: Path, render: bool =
             _join_scenes(rendered, scenes, settings, joined)
             picture_input = ['-i', str(joined)]
             audio_index = 0
+            cut_samples = None
         else:
             picture_input = _cut_input([pair["video"] for pair in rendered], playlists, segment_root / "scenes.txt")
-            picture_input += _cut_input([pair["audio"] for pair in rendered], playlists)
+            sounds = [pair["audio"] for pair in rendered]
+            if len({path.suffix for path in sounds}) == 1:
+                picture_input += _cut_input(sounds, playlists)
+            else:
+                # concat 解复用器要求所有片段编码一致。混排时分别解码后按镜头顺序连接。
+                mixed = segment_root / "mixed_full.wav"
+                _join_audio(sounds, scenes, mixed)
+                picture_input += ["-i", str(mixed)]
             audio_index = 1
+            cut_samples = round(cursor * 48000)
         partial = output_dir / "video.partial.mp4"
         audio_inputs, audio_filters, stem_labels = final_audio_arguments(
-            settings, background, cursor, stems=stems, audio_index=audio_index)
+            settings, background, cursor, stems=stems, audio_index=audio_index, cut_samples=cut_samples)
         native_input = []
         if settings["audio_tracks"] == "dual":
             native_parts = [_render_native_audio(scene, segment_root / f"scene_{i:04d}") for i, scene in enumerate(scenes)]
             native_track = segment_root / "native_full.wav"
             _join_audio(native_parts, scenes, native_track)
             native_input = ['-i', str(native_track)]
-        args = _ffmpeg() + picture_input + audio_inputs + native_input + ['-map', '0:v:0']
+        # 解码丢包时让 FFmpeg 返回失败，避免仅凭容器时长接受缺音的文件。
+        args = _ffmpeg() + ["-max_error_rate", "0"] + picture_input + audio_inputs + native_input + ['-map', '0:v:0']
         if audio_filters:
             args += ['-filter_complex', audio_filters, '-map', '[master]']
         else:

@@ -161,7 +161,7 @@ def _gain(layer):
             f"volume='{layer['volume']:.5f}*(1-{depth:.5f}*{terms[0]})':eval=frame")
 
 
-def final_audio_arguments(settings, background, total, stems=False, *, audio_index=0):
+def final_audio_arguments(settings, background, total, stems=False, *, audio_index=0, cut_samples=None):
     """FFmpeg inputs and filters for the final mix, plus the stem labels to write.
 
     Input audio_index is the scene audio (narration and kept native sound); each
@@ -171,6 +171,10 @@ def final_audio_arguments(settings, background, total, stems=False, *, audio_ind
     layers = background if isinstance(background, list) else ([background] if background else [])
     inputs, filters, stem_labels = [], [], []
     voice = f'[{audio_index}:a:0]'
+    if cut_samples is not None:
+        # 硬切列表逐段换算时间戳时会舍入。按实际采样计时，并把尾端对齐到全片窗口。
+        filters.append(voice + f'asetpts=N/SR/TB,atrim=end_sample={cut_samples},apad=whole_len={cut_samples}[timed]')
+        voice = '[timed]'
     if stems:
         filters.append(voice + 'asplit=2[voice][stem_voice]')
         voice = '[voice]'
@@ -207,6 +211,6 @@ def final_audio_arguments(settings, background, total, stems=False, *, audio_ind
         filters.append(f"{stream}loudnorm=I={loudness}:TP={settings['audio_true_peak_db']}:LRA=9[master]")
     elif beds:
         filters.append(f'{stream}alimiter=limit=0.95:level=0:latency=1[master]')
-    elif stems:
+    elif stems or cut_samples is not None:
         filters.append(f'{stream}anull[master]')
     return inputs, ';'.join(filters) if filters else None, stem_labels
