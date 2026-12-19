@@ -142,9 +142,11 @@ def _prepare_manifest(project, manifest):
 
 
 def compose_project(project, manifest, render=True, attempt_id=None, stems=False, *, manifest_path=None,
-                    reuse_from=None):
+                    reuse_from=None, keep_intermediates=False):
     from .compose import compose
     from .segments import Reuse, segment_index
+    if keep_intermediates and not render:
+        raise NTFError("compose_parameters", "预排不生成临时媒体，请去掉 --keep-intermediates。")
     if reuse_from is not None and not render:
         raise NTFError("compose_parameters", "预估复用请用 ntf diff PROJECT --from ID --manifest FILE。")
     reuse = Reuse(project, reuse_from) if reuse_from is not None else None
@@ -189,10 +191,14 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
     normalized["subtitle_sha256"] = {p.relative_to(project.root).as_posix(): file_digest(p) for p in subtitles}
     with project.transaction() as state:
         state["renders"][rid] = normalized
+    if render and not keep_intermediates:
+        from .storage import finish_render
+        normalized["cleanup"] = finish_render(output_dir, timeline, normalized)
     return normalized
 
 
-def execute_action(project, action, config=None, retry=False, force=False, resume_only=False, reuse_from=None):
+def execute_action(project, action, config=None, retry=False, force=False, resume_only=False,
+                   reuse_from=None, keep_intermediates=False):
     record = project.state['actions'].get(action['id'], {})
     if record.get('status') not in ('submitted', 'waiting_download') or retry or force:
         require_current_settings(project, [action['id']])
@@ -217,7 +223,8 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
             files = info.get("files", [])
             _register_outputs(project, action, attempt, files, audio_info=info)
         elif kind == "compose":
-            result = compose_project(project, request.get("manifest", {}), attempt_id=tid, reuse_from=reuse_from)
+            result = compose_project(project, request.get("manifest", {}), attempt_id=tid, reuse_from=reuse_from,
+                                     keep_intermediates=keep_intermediates)
             _persist(project, aid, tid, status="complete", render=result["id"], owner_pid=None, finished_at=now())
             with project.transaction() as state:
                 if state["actions"][aid].get("current_attempt") == tid:
@@ -282,12 +289,15 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
         outcome = "submitted" if current.get("job") else ("unknown" if kind in ("image", "video") else "interrupted")
         _persist(project, aid, tid, status=outcome, owner_pid=None)
         raise
-    return {"action": aid, "attempt": tid, "status": project.state["attempts"][tid]["status"]}
+    outcome = {"action": aid, "attempt": tid, "status": project.state["attempts"][tid]["status"]}
+    if kind == "compose" and "cleanup" in result:
+        outcome["cleanup"] = result["cleanup"]
+    return outcome
 
 
 def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force=False, *,
         kind=None, scene_ids=None, poll_only=False, submit_only=False,
-        max_new_actions=None, stop_on_error=False, reuse_from=None):
+        max_new_actions=None, stop_on_error=False, reuse_from=None, keep_intermediates=False):
     if wait_seconds < 0:
         raise NTFError("wait_seconds", "Wait budget must be nonnegative.")
     if force and not action_id:
@@ -355,7 +365,7 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
             try:
                 result = execute_action(project, actions[aid], config, retry=retry and aid not in handled,
                                         force=force and aid not in handled, resume_only=poll_only,
-                                        reuse_from=reuse_from)
+                                        reuse_from=reuse_from, keep_intermediates=keep_intermediates)
             except NTFError as exc:
                 result = {"action": aid, "status": "blocked", "error": exc.as_dict()}
             results.append(result)
