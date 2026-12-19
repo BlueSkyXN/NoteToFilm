@@ -341,6 +341,32 @@ class SegmentCacheTests(unittest.TestCase):
                 self.assertEqual(sound.getnframes(), round(36 * 1001 / 30000 * sound.getframerate()))
         self.assertEqual(self.cli("storage")["shared_cache"]["files"], 3)
 
+    def test_reusing_old_short_visual_cache_uses_planned_boundary(self):
+        self.manifest["output"]["fps"] = 60
+        self.manifest["scenes"][1]["visuals"][0]["path"] = "red.png"
+        self.manifest["scenes"][0]["visuals"] = [
+            {"path": "red.png", "duration_seconds": 1 / 60},
+            {"path": "blue.png", "duration_seconds": 29 / 60}]
+        first = self.make(keep_intermediates=True)
+        # 用 0.17.0 的拼法生成缓存。第一段只有一帧，旧 MOV 的轨道时长可能偏短。
+        folder = self.root / "renders" / first["id"] / "segments/scene_0000"
+        old = folder / "old.mov"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "1", "-i", str(folder / "visuals.txt"),
+                        "-map", "0:v", "-an", "-c:v", "copy", str(old)], check=True)
+        sha = file_digest(old)
+        path = f"cache/segments/{sha}-1.mov"
+        old.rename(self.root / path)
+        with self.project.transaction() as state:
+            row = state["renders"][first["id"]]["segment_cache"]["red"]
+            row.update(video_path=path, video_sha256=sha)
+        with patch("notetofilm_cli.compose._render_picture", side_effect=AssertionError("unexpected render")):
+            reused = self.make(first)
+        self.assertEqual(reused["reuse"]["scene"], ["red", "blue"])
+        self.assertEqual(reused["segment_cache"]["red"]["video_path"], path)
+        self.assertEqual(file_digest(self.root / path), sha)
+        self.assertAlmostEqual(reused["duration_seconds"], 1, delta=.0001)
+        self.assertEqual(decode(self.root / first["video_path"], "v"), decode(self.root / reused["video_path"], "v"))
+
     def test_legacy_muxed_cache_upgrades_without_rewriting_its_files(self):
         self.manifest["scenes"] = self.manifest["scenes"][:1]
         base = self.make()
