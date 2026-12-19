@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.16.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.17.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -199,7 +199,7 @@ ntf clean PROJECT --render ID
 
 ### 跨版本复用画面和声音
 
-新版本把镜头画面和声音分开存入工程的 `cache/segments/`。例如只改一镜的配音，其他条件不变时，新版只需增加一份声音缓存。已交付的 MP4、字幕、分轨和时间表各自独立。用 `--reuse-from OLD` 指定合成 ID 可以跳过已经核验的画面或声音处理。旧项目无需转换。
+镜头画面和声音分开存入工程的 `cache/segments/`。声音缓存默认用无损 FLAC，旧 WAV 可直接复用。成片仍为 MP4，`--stems` 导出 WAV 分轨。例如只改一镜的配音，其他条件不变时，新版只需增加一份声音缓存。已交付的 MP4、字幕、分轨和时间表各自独立。用 `--reuse-from OLD` 指定合成 ID 可以跳过已经核验的画面或声音处理。旧项目无需转换。
 
 ```sh
 ntf cache PROJECT

@@ -298,11 +298,14 @@ class StorageTests(unittest.TestCase):
 
     def test_run_honors_debug_retention_and_reuses_cleaned_scene(self):
         save_plan(self.project, {"actions": [{"id": "cut", "kind": "compose", "request": {"manifest": self.manifest}}]})
-        result = self.cli("run", "--action", "cut", "--keep-intermediates", readonly=False)
+        with patch("notetofilm_cli.segments.flac_support", return_value={"read": False, "write": False}):
+            result = self.cli("run", "--action", "cut", "--keep-intermediates", readonly=False)
+        self.assertEqual(result["executed"][0]["warnings"][0]["code"], "flac_unavailable")
         base, = result["renders"]
         self.assertEqual(self.cli("clean")["cleanable_files"], 3)
         self.cli("clean", "--apply", readonly=False)
         updated = self.cli("run", "--action", "cut", "--force", "--reuse-from", base, readonly=False)
+        self.assertNotIn("warnings", updated["executed"][0])
         self.assertEqual(updated["executed"][0]["cleanup"]["removed_files"], 0)
         self.assertEqual(self.cli("storage")["shared_cache"]["files"], 2)
         self.assertEqual(self.cli("clean")["cleanable_files"], 0)

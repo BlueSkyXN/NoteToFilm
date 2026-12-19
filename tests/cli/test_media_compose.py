@@ -87,6 +87,22 @@ class MediaComposeTests(unittest.TestCase):
             compose(self.root, manifest, self.root / "truncated", render=False)
         self.assertEqual(failure.exception.code, "narration_would_be_truncated")
 
+    def test_short_silence_before_narration_native_and_mix_preserves_every_sample(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["output"].update(fps=60, width=160, height=90)
+        manifest["scenes"].insert(0, {"id": "short", "audio_policy": "silent", "duration_seconds": .05,
+                                      "visuals": [{"path": "assets/fixture-image.png"}]})
+        tracks = []
+        result = compose(self.root, manifest, self.root / "cut-audio", stems=True, track_files=tracks)
+
+        def pcm(path):
+            return subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "s16le", "-"])
+
+        self.assertEqual([p["audio"].suffix for p in tracks], [".flac"] * 5)
+        parts = [pcm(p["audio"]) for p in tracks]
+        self.assertEqual(parts[0], bytes(2400 * 4))  # 50 毫秒，比一个完整的 FLAC 块短。
+        self.assertEqual(pcm(result["stems"][0]["path"]), b"".join(parts))
+
     def test_plan_only_real_timing_and_no_fake_subtitles(self):
         manifest = {"output": {"width": 160, "height": 90, "fps": 10}, "scenes": [{
             "id": "still", "visuals": [{"path": "assets/fixture-image.png"}], "audio_policy": "edge_tts",

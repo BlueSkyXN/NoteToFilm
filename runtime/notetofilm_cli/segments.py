@@ -1,17 +1,30 @@
 """按镜头分别匹配画面和声音。工程内按文件内容共享，历史合成保留自己的输入记录。"""
 from __future__ import annotations
 
+from functools import cached_property
 import os
 from pathlib import Path
 import re
 
 from .errors import NTFError
 from .io import digest, file_digest
+from .media import run_media_command
 from .project import check_id
 
 
 POOL = Path("cache/segments")
-LAYERS = {"video": "mov", "audio": "wav"}
+LAYERS = {"video": ("mov",), "audio": ("wav", "flac")}
+
+
+def flac_support():
+    """FFmpeg 的编解码器和裸 FLAC 封装可以分别裁掉。只查能力表，不生成媒体。"""
+    flags = []
+    for option in ("-codecs", "-formats"):
+        table = run_media_command(["ffmpeg", "-hide_banner", option]).stdout
+        # 两张表的前两列都是 D（读）和 E（写），缺失时为点号或空格。
+        row = re.search(r"^ ([D. ])([E. ])\S*[ \t]+flac[ \t]", table, re.MULTILINE)
+        flags.append(row.groups() if row else ("", ""))
+    return {"read": all(d == "D" for d, _ in flags), "write": all(e == "E" for _, e in flags)}
 
 
 def segment_keys(raw, scene, settings, *, legacy=False):
@@ -44,7 +57,11 @@ def cache_name(entry, layer):
     name = entry.get(f"{layer}_path")
     if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha) or not isinstance(name, str):
         return None
-    pattern = rf"{POOL.as_posix()}/{sha}(?:-[1-9][0-9]*)?\.{LAYERS[layer]}"
+    # 0.16 的独立音轨只有 WAV，登记中还没有 audio_format。
+    extension = entry.get("audio_format", "wav") if layer == "audio" else "mov"
+    if extension not in LAYERS[layer]:
+        return None
+    pattern = rf"{POOL.as_posix()}/{sha}(?:-[1-9][0-9]*)?\.{extension}"
     return name if re.fullmatch(pattern, name) else None
 
 
@@ -60,7 +77,7 @@ def _verified(project, name, sha):
     return None
 
 
-def _publish(project, source, layer, sha, undo):
+def _publish(project, source, sha, undo):
     """在工程事务内移动新文件。碰到内容异常或链接时保留原件，另用新位置。"""
     pool = project.root / POOL
     try:
@@ -73,7 +90,7 @@ def _publish(project, source, layer, sha, undo):
     number = 0
     while True:
         suffix = f"-{number}" if number else ""
-        target = pool / f"{sha}{suffix}.{LAYERS[layer]}"
+        target = pool / f"{sha}{suffix}{source.suffix}"
         if not os.path.lexists(target):
             source.replace(target)
             undo.callback(target.replace, source)
@@ -91,6 +108,11 @@ def segment_index(project, manifest, timeline, tracks, undo):
         entry = {"format": 2, "index": i, **segment_keys(raw, scene, timeline["output"])}
         for layer in LAYERS:
             source = paths[layer]
+            extension = source.suffix[1:]
+            if extension not in LAYERS[layer]:
+                raise NTFError("cache_format", "请检查镜头缓存的画面和声音格式后重新合成。")
+            if layer == "audio":
+                entry["audio_format"] = extension
             if source.parent == project.root / POOL:
                 # 命中缓存时直接读取原文件，不向新版本复制媒体。
                 name = source.relative_to(project.root).as_posix()
@@ -99,7 +121,7 @@ def segment_index(project, manifest, timeline, tracks, undo):
                     raise NTFError("cache_changed", "合成期间共用片段发生变化，请重新合成。")
             else:
                 sha = file_digest(source)
-                name = _publish(project, source, layer, sha, undo)
+                name = _publish(project, source, sha, undo)
             entry[f"{layer}_path"] = name
             entry[f"{layer}_sha256"] = sha
         index[scene["id"]] = entry
@@ -116,6 +138,10 @@ class Reuse:
         self.render_id = render_id
         self.index = record.get("segment_cache") if record.get("rendered") else None
         self.report = {"from": render_id, "scene": [], "picture": [], "audio": [], "rebuild": [], "reasons": {}}
+
+    @cached_property
+    def flac(self):
+        return flac_support()
 
     def _legacy(self, entry, raw, scene, settings):
         i = entry.get("index")
@@ -146,7 +172,9 @@ class Reuse:
                     reasons.append(f"{layer}_changed")
                     continue
                 path = _verified(self.project, cache_name(entry, layer), entry.get(f"{layer}_sha256"))
-                if path:
+                if path and path.suffix == ".flac" and not self.flac["read"]:
+                    reasons.append("audio_decoder_unavailable")
+                elif path:
                     hits[layer] = path
                 else:
                     reasons.append(f"{layer}_unavailable")
@@ -183,6 +211,8 @@ def cache_references(renders):
                     continue
                 row = objects.setdefault(name, {"layer": layer, "sha256": entry[f"{layer}_sha256"],
                                                 "references": 0, "renders": [], "last_rendered_at": ""})
+                if layer == "audio":
+                    row["audio_format"] = entry.get("audio_format", "wav")
                 row["references"] += 1
                 if not row["renders"] or row["renders"][-1] != rid:
                     row["renders"].append(rid)

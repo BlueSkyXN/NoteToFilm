@@ -295,8 +295,10 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
         _persist(project, aid, tid, status=outcome, owner_pid=None)
         raise
     outcome = {"action": aid, "attempt": tid, "status": project.state["attempts"][tid]["status"]}
-    if kind == "compose" and "cleanup" in result:
-        outcome["cleanup"] = result["cleanup"]
+    if kind == "compose":
+        for key in ("cleanup", "warnings"):
+            if key in result:
+                outcome[key] = result[key]
     return outcome
 
 

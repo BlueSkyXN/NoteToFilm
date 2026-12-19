@@ -19,7 +19,7 @@ from notetofilm_cli.errors import NTFError
 from notetofilm_cli.io import atomic_json, file_digest, read_json
 from notetofilm_cli.project import init_project, Project
 from notetofilm_cli.runner import compose_project
-from notetofilm_cli.segments import segment_keys
+from notetofilm_cli.segments import cache_name, flac_support, segment_keys
 
 
 def decode(file, stream):
@@ -64,6 +64,7 @@ class SegmentCacheTests(unittest.TestCase):
         first = self.make()
         initial = self.cli("storage")["shared_cache"]
         self.assertEqual((initial["files"], initial["references"]), (4, 4))
+        self.assertEqual(initial["audio_formats"]["flac"]["files"], 2)
         pool = self.root / "cache/segments"
         before = {p: meta for p, meta in self.files().items() if p.parent == pool}
         for file in before:
@@ -81,6 +82,114 @@ class SegmentCacheTests(unittest.TestCase):
         self.assertEqual(self.cli("storage")["shared_cache"], {**initial, "references": 12})
         self.assertFalse(list(self.root.rglob("ntf-cut-*.txt")))
         self.assertEqual(self.cli("clean", "--apply")["removed_files"], 0)
+
+    def test_flac_round_trip_matches_pcm_including_silence_and_exports(self):
+        self.manifest["scenes"][1].pop("audio")
+        self.manifest["scenes"][1]["audio_policy"] = "silent"
+        with patch("notetofilm_cli.segments.flac_support", return_value={"read": True, "write": False}):
+            wav = self.make(stems=True)
+        self.assertEqual(wav["warnings"][0]["code"], "flac_unavailable")
+        flac = self.make(stems=True)
+        self.assertNotIn("warnings", flac)
+        for sid in ("red", "blue"):
+            old, new = (r["segment_cache"][sid] for r in (wav, flac))
+            self.assertEqual((old["audio_format"], new["audio_format"]), ("wav", "flac"))
+            self.assertEqual(old["audio_key"], new["audio_key"])
+            path = self.root / new["audio_path"]
+            self.assertEqual(path.suffix, ".flac")
+            stream = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                                                         "-of", "json", str(path)]))["streams"][0]
+            self.assertEqual([stream[k] for k in ("codec_name", "sample_fmt", "sample_rate", "channels")],
+                             ["flac", "s16", "48000", 2])
+            pcm = decode(path, "a")
+            self.assertEqual(pcm, decode(self.root / old["audio_path"], "a"))
+            if sid == "blue":
+                self.assertEqual(pcm, bytes(24000 * 4))
+                self.assertLess(path.stat().st_size, 2048)
+        self.assertEqual(decode(self.root / wav["video_path"], "a"), decode(self.root / flac["video_path"], "a"))
+        for record in (flac, wav):
+            with wave.open(str(self.root / record["stems"][0]["path"])) as stem:
+                self.assertEqual(stem.getparams()[:4], (2, 2, 48000, 48000))
+
+    def test_016_wav_reuse_and_mixed_cuts_in_both_orders(self):
+        with patch("notetofilm_cli.segments.flac_support", return_value={"read": False, "write": False}):
+            old = self.make()
+        with self.project.transaction() as state:
+            for entry in state["renders"][old["id"]]["segment_cache"].values():
+                del entry["audio_format"]
+        before = {self.root / e["audio_path"]: e["audio_sha256"] for e in old["segment_cache"].values()}
+        self.assertEqual(self.make(old)["reuse"]["scene"], ["red", "blue"])
+        self.manifest["scenes"][0]["audio"]["volume"] = .45
+        for keep in (True, False):
+            self.manifest["scenes"].reverse()
+            atomic_json(self.edit, self.manifest)
+            preview = self.cli("diff", "--from", old["id"], "--manifest", self.edit)
+            mixed = self.make(old, stems=True, keep_intermediates=keep)
+            self.assertEqual(preview["reuse"], mixed["reuse"])
+            self.assertEqual(mixed["reuse"]["picture"], ["red"])
+            self.assertEqual(mixed["reuse"]["scene"], ["blue"])
+            self.assertEqual(mixed["segment_cache"]["blue"]["audio_path"], old["segment_cache"]["blue"]["audio_path"])
+            self.assertEqual(mixed["segment_cache"]["red"]["audio_format"], "flac")
+            work = self.root / "renders" / mixed["id"] / "segments/mixed_full.wav"
+            self.assertEqual(work.exists(), keep)
+            if keep:
+                clean = self.cli("clean", "--render", mixed["id"], "--apply")
+                self.assertEqual(clean["removed_files"], 1)
+                self.assertFalse(work.exists())
+            fresh = self.make(stems=True)
+            for stream in ("a", "v"):
+                self.assertEqual(decode(self.root / mixed["video_path"], stream),
+                                 decode(self.root / fresh["video_path"], stream))
+            self.assertEqual(decode(self.root / mixed["stems"][0]["path"], "a"),
+                             decode(self.root / fresh["stems"][0]["path"], "a"))
+        self.assertEqual({p: file_digest(p) for p in before}, before)
+        formats = self.cli("storage")["shared_cache"]["audio_formats"]
+        self.assertEqual({k: v["files"] for k, v in formats.items()}, {"wav": 2, "flac": 2})
+        plan = self.cli("cache", "--max-bytes", 0)
+        for fmt, stats in formats.items():
+            rows = [o for o in plan["objects"] if o.get("audio_format") == fmt]
+            self.assertEqual(sum(o["bytes"] for o in rows), stats["bytes"])
+            self.assertTrue(all(o["path"] in plan["candidates"] for o in rows))
+        self.assertEqual(self.cli("cache", "--max-bytes", 0, "--apply")["removed_files"], 6)
+        self.assertEqual(self.cli("storage")["shared_cache"]["audio_formats"], {})
+
+    def test_mixed_fade_with_read_only_flac_and_no_decoder(self):
+        first = self.make()
+        self.manifest["scenes"][1]["transition"] = {"type": "fade", "duration_seconds": .1}
+        self.manifest["scenes"][0]["audio"]["volume"] = .7
+        atomic_json(self.edit, self.manifest)
+        fresh = self.make(stems=True)
+        with patch("notetofilm_cli.segments.flac_support", return_value={"read": True, "write": False}):
+            self.assertNotIn("warnings", self.make(fresh))
+            mixed = self.make(first, stems=True)
+        self.assertEqual(mixed["reuse"]["scene"], ["blue"])
+        self.assertEqual(mixed["segment_cache"]["red"]["audio_format"], "wav")
+        self.assertEqual(mixed["segment_cache"]["blue"]["audio_format"], "flac")
+        with patch("notetofilm_cli.segments.flac_support", return_value={"read": False, "write": True}):
+            predicted = self.cli("diff", "--from", mixed["id"], "--manifest", self.edit)
+            fallback = self.make(mixed, stems=True)
+        self.assertEqual(predicted["reuse"], fallback["reuse"])
+        self.assertEqual(fallback["reuse"]["scene"], ["red"])
+        self.assertEqual(fallback["reuse"]["picture"], ["blue"])
+        self.assertEqual(fallback["reuse"]["reasons"]["blue"], "audio_decoder_unavailable")
+        self.assertEqual(fallback["warnings"][0]["code"], "flac_unavailable")
+        for row in (mixed, fallback):
+            for stream in ("a", "v"):
+                self.assertEqual(decode(self.root / row["video_path"], stream),
+                                 decode(self.root / fresh["video_path"], stream))
+
+    def test_ffmpeg_flac_capability_tables_and_cache_extension_validation(self):
+        for codec, fmt, expected in (("DEAI.S", "DE", (True, True)), ("D.AI.S", "DE", (True, False)),
+                                     ("DEAI.S", " E", (False, True)), ("DEAI.S", "D ", (True, False)),
+                                     (".EAI.S", "D ", (False, False)), ("DEAI.S", "", (False, False))):
+            tables = [subprocess.CompletedProcess([], 0, stdout=f" {flags}  flac  description\n" if flags else "")
+                      for flags in (codec, fmt)]
+            with patch("notetofilm_cli.segments.run_media_command", side_effect=tables):
+                self.assertEqual(flac_support(), dict(zip(("read", "write"), expected)))
+        entry = {"audio_sha256": "0" * 64, "audio_path": "cache/segments/" + "0" * 64 + ".flac"}
+        for fmt in (None, "wav", "mp3", ".*", ["flac"]):
+            self.assertIsNone(cache_name({**entry, "audio_format": fmt}, "audio"))
+        self.assertEqual(cache_name({**entry, "audio_format": "flac"}, "audio"), entry["audio_path"])
 
     def test_edit_one_input_per_scene_then_move_project_and_reuse(self):
         first = self.make()
@@ -229,7 +338,7 @@ class SegmentCacheTests(unittest.TestCase):
             self.assertLess(max(abs(float(row["best_effort_timestamp_time"]) - i * 1001 / 30000)
                                 for i, row in enumerate(stamps)), .001)
             with wave.open(str(self.root / record["stems"][0]["path"]), "rb") as sound:
-                self.assertAlmostEqual(sound.getnframes() / sound.getframerate(), 36 * 1001 / 30000, delta=.001)
+                self.assertEqual(sound.getnframes(), round(36 * 1001 / 30000 * sound.getframerate()))
         self.assertEqual(self.cli("storage")["shared_cache"]["files"], 3)
 
     def test_legacy_muxed_cache_upgrades_without_rewriting_its_files(self):
@@ -246,7 +355,7 @@ class SegmentCacheTests(unittest.TestCase):
             dest = segment / f"{layer}.mov"
             subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.root / entry["video_path"]),
                             "-i", str(self.root / entry["audio_path"]), "-map", "0:v", "-map", "1:a",
-                            "-c", "copy", str(dest)], check=True)
+                            "-c:v", "copy", "-c:a", "pcm_s16le", str(dest)], check=True)
             legacy[f"{layer}_sha256"] = file_digest(dest)
         with self.project.transaction() as state:
             state["renders"][base["id"]]["segment_cache"] = {"red": legacy}
@@ -255,6 +364,7 @@ class SegmentCacheTests(unittest.TestCase):
         revised = self.make(base)
         self.assertEqual(revised["reuse"]["scene"], ["red"])
         self.assertEqual(revised["segment_cache"]["red"]["format"], 2)
+        self.assertEqual(revised["segment_cache"]["red"]["audio_format"], "flac")
         self.assertEqual(before, {p: file_digest(p) for p in segment.iterdir() if p.is_file()})
         self.assertEqual(self.cli("cache", "--max-bytes", 0, "--apply")["removed_files"], 2)
         self.assertTrue(all(p.exists() for p in before))
