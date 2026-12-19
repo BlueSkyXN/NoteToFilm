@@ -20,6 +20,8 @@
 
 `inputs.json` 保存当时的分镜、选片与已解析的合成清单。直接用 `compose --manifest FILE` 且文件在项目内时，另存可选的 `manifest_path` 相对路径。旧快照、计划动作和项目外清单可能没有这个字段。`timeline.json` 记录这一版的镜头窗口。用 `ntf trace PROJECT --render ID` 查历史，修改实际的脚本或源清单后另出新版。
 
+新版 `state.json` 的 `renders[ID]` 可带 `artifact_sha256`（快照、时间表、成片、字幕及分轨）和 `subtitle_sha256`（合成采用的字幕源文件），按项目相对路径记录。实际编码后另有 `segment_cache`，按镜头 ID 记下片段序号、渲染参数和输入的摘要、片段文件摘要。`renders/<ID>/segments/scene_0000/` 等目录中的 `picture.mov`、`scene.mov` 可用于后续合成。缺少这些片段时可从原件重做。旧记录可直接读取。
+
 额外拼接、混音或加字幕时，在现有说明里记下采用文件、对应时间表、源合成 ID 和后期入口。移交保留项目相对路径和实际依赖，不用复制一份分镜或把外部凭据放进项目。
 
 ## 制作输入
