@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "notetofilm-cli"
-version = "0.17.1"
+version = "0.18.0"
 description = "NoteToFilm CLI for video production, editing and review"
 readme = "README.md"
 license = "GPL-3.0-or-later"
