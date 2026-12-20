@@ -1,7 +1,7 @@
 // kit.js — 设计坐标和基本绘制。短边按 720 设计：16:9 画幅是 1280×720，9:16 是 720×1280。
 // 每帧先调用 base()，之后直接写设计像素，不用逐个乘缩放系数；DW、DH 是当前画幅的设计宽高。
 // 这里的绘制函数都把透明度与外层相乘：外面整组淡出时，里面的字和形状一起变淡。
-import { clamp, snap, renderInfo, setupCanvas } from './motion.js';
+import { clamp, snap, renderInfo, setupCanvas, wrapText } from './motion.js';
 
 export const { W, H } = renderInfo();
 export const ctx = setupCanvas(document.getElementById('c'), W, H);
@@ -22,6 +22,15 @@ export function base(background) {
   if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, DW, DH); }
 }
 
+/** 固定构图的画面按比例居中。换竖版构图时可直接用 base() 和 DW、DH 重排。 */
+export function stage(background, width = 1280, height = 720) {
+  base(background);
+  const k = Math.min(DW / width, DH / height);
+  ctx.translate((DW - width * k) / 2, (DH - height * k) / 2);
+  ctx.scale(k, k);
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+
 /** 在外层透明度上再乘 a 执行 draw。整组淡出时用它包住整组。 */
 export function faded(a, draw) {
   if (!(a > 0)) return;
@@ -37,6 +46,23 @@ export function decorative(draw) {
 
 export function measure(s, size, weight = 500, family = 'sans') {
   ctx.save(); ctx.font = font(size, weight, family); const w = ctx.measureText(s).width; ctx.restore(); return w;
+}
+
+/** 字体就绪后按最终文案排一次。保留中文标点规则，最长一行也要放得下。 */
+export function fitLines(s, width, { size = 48, min = 28, weight = 600, rows = 2 } = {}) {
+  ctx.save();
+  try {
+    for (let px = size; px >= min; px--) {
+      ctx.font = font(px, weight);
+      const lines = wrapText(ctx, s, width);
+      if (lines.length <= rows && lines.every(line => ctx.measureText(line).width <= width)) {
+        return { lines, size: px };
+      }
+    }
+    throw new Error(`“${s}”放不进 ${width} 像素宽的 ${rows} 行，请加宽、换行或精简文字。`);
+  } finally {
+    ctx.restore();
+  }
 }
 
 export function text(s, x, y, size, { weight = 500, color = '#1E2328', align = 'left', baseline = 'alphabetic', family = 'sans', alpha = 1 } = {}) {
@@ -73,4 +99,9 @@ export function box(x, y, w, h, r, { fill = null, stroke = null, width = 1, alph
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
   });
+}
+
+export function disk(x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 }

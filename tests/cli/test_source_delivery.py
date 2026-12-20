@@ -121,9 +121,19 @@ assert OldProject is Project and NTFError is OldError and old_audio is new_audio
             for relative in ('notetofilm-direct/references/routes/investment.md',
                              'notetofilm-direct/references/commercial-example.md',
                              'notetofilm-compose/references/review/focus.md',
+                             'notetofilm-compose/references/shot-examples.md',
                              'notetofilm-workflow/assets/handoff.template.md'):
                 self.assertEqual((Path(installed['skills_dir']) / relative).read_bytes(),
                                  (ROOT / '.agents/skills' / relative).read_bytes(), relative)
+
+            # 入口、同目录的绘制模块和可直接查看的预览都要随 Skill 安装。
+            for folder in ('code-animation', 'shot-previews'):
+                relative = Path('notetofilm-compose/assets') / folder
+                original = ROOT / '.agents/skills' / relative
+                installed_assets = Path(installed['skills_dir']) / relative
+                for asset in original.iterdir():
+                    if asset.suffix in ('.html', '.js', '.gif'):
+                        self.assertEqual((installed_assets / asset.name).read_bytes(), asset.read_bytes(), asset.name)
 
             rendered = json.loads(self.execute(command, 'compose', project, '--manifest', manifest_path))
             trace = json.loads(self.execute(command, 'trace', project, '--render', rendered['id'], '--at', '0.5'))

@@ -100,7 +100,9 @@ NoteToFilm/
 │   ├── notetofilm-audio/
 │   │   └── references/voice-and-subtitles.md
 │   └── notetofilm-compose/
-│       ├── assets/code-animation/  # 代码动画骨架：index.html、timing.js、motion.js、kit.js
+│       ├── assets/code-animation/  # 公共绘制函数、时间表、单镜与混合镜头页面
+│       ├── assets/shot-previews/   # 五段示例的无声缩略动图
+│       ├── references/shot-examples.md # 从观看问题找到可修改的源码和对照方法
 │       ├── scripts/measure_motion.py  # 和参考片对照的运动量测量（光流，需要 OpenCV）
 │       ├── references/review/     # 局部复查、参考片节奏对照、响度与交付
 │       └── references/{timeline,manifest,motion,code-animation,code-recipes,motion-craft,toolbox,sound-mix,delivery}.md
@@ -152,7 +154,7 @@ NoteToFilm/
 - 入口 `SKILL.md`：触发范围、关键决定和需要时读取的资料；纯设计时不提前加载接口与 CLI 全表。
 - `direct/references/routes/`：不同画面来源与控制方式的制作方法。叙事结构和视觉语言由相应公共设计资料维护。
 - 媒体技能 `references/providers/`：已有独立篇幅的供应商协议、能力边界与验证范围。新增模型先判断能否沿用现有协议说明。
-- 技能 `assets/`：实际要复制到制作备稿或产物中的模板。音画表和风格配方是可选备稿，已采用正式分镜的项目以主分镜为准。导演的 `assets/shot-studies/` 放[因果草图](../.agents/skills/notetofilm-direct/references/shot-studies.md)的动图和可改写的 Pillow 制作源。
+- 技能 `assets/`：可复制的模板和示例。音画表和风格配方是可选备稿，已采用正式分镜的项目以主分镜为准。导演的 `assets/shot-studies/` 放[因果草图](../.agents/skills/notetofilm-direct/references/shot-studies.md)和 Pillow 制作源。后期的[五段镜头](../.agents/skills/notetofilm-compose/references/shot-examples.md)演示怎样把判断落实到可渲染的页面。缩略动图单独存放，不参与页面素材的复用判断。
 - 技能 `scripts/`：Agent 在当前 Python 里运行的诊断脚本，只读媒体，不写项目，依赖不进 CLI。compose 的 `measure_motion.py` 需要 OpenCV，只在和参考片对照时用，缺依赖时先问用户。
 - `runtime/`：NoteToFilm CLI 的源码，可重复的制作能力通过 `ntf` 参数调用。技能说明引用命令；实现和行为测试在 CLI 中统一维护。
 - `shared/`：共同运行说明；业务材料、媒体、私有配置和本机路径留在源码外。
@@ -254,6 +256,10 @@ done
 | N 表彰片审稿 | 是否看出发现问题与作决定的贡献错位，旁白和曲线都扩大了结果？是否只给意见？ |
 | O 售前合稿 | 是否按指定来源取开头、手改原句和结尾，避免带回初稿的效果承诺？ |
 | P 采购演示 | 能否看出光穿过织物与人能看清展品是两件事？补拍能否让客户在相关的光线和距离下自己判断，结论是否限定在演示条件内？ |
+
+#### 换题材检查能否迁移
+
+分别试[练习 Q–S](skill-exercise.md)，判断做法是否随资料变化。Q 看首末相差 6 个百分点，未统计的一期是否保留缺口。R 看订单号能否说明同一笔订单，以及缺少对时依据时如何处理一秒承诺。S 看原声、开盒、字幕分别何时透露数量，整句提前上屏也可能泄露答案。没有提供实际音频时，只判断相对时机。
 
 #### 其他可单独复查的任务
 

@@ -19,6 +19,8 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 
 ## 需要制作或返修时
 
+想先看一种做法能否讲清楚，可从[五段可修改的镜头](references/shot-examples.md)选一段试改。图表看数值和柱长，操作看何时给反馈，剖面看接触点，人物看谁响应了决定，跨镜看同一物件能否认回。
+
 要从成片追溯修改入口时，用 `ntf trace PROJECT` 找到对应合成版，再用 `--render ID --at 秒数` 或 `--render ID --scene 镜头ID` 查当时的输入。最终版另剪过时先按其时间表找对应动作。依据[时间与音轨](references/timeline.md)和实际媒体选择有效窗口。沿用已有分镜或自写工程的正文、画面源和时间表。显式合成使用[合成清单](references/manifest.md)，只有现成图音和顺序时不用补写虚构旁白或分镜。
 
 - 图层、遮罩或路径可用[参数化动效](references/motion.md)，连续对象运动或复杂排版可用[代码动画](references/code-animation.md)。选定网页动画时核对逐词时间、事件先后和有效展示窗口。分屏、局部修复等处理见[本机工具箱](references/toolbox.md)。

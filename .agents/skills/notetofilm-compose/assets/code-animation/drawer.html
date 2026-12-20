@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>抽屉为什么合不上</title>
+<style>body{margin:0;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { ctx, stage, box, text, font, disk } from './kit.js';
+import { loadFonts, ease, seg, tween } from './motion.js';
+window.READY = false;
+
+// 俯视图。柜体、抽屉和铅笔共用后壁位置。改铅笔长度，抽屉会在新的接触点停下。
+const wall = 1040, length = 216, contact = wall - length;
+const hit = 1.1, uncover = hit + .6, release = uncover + 1.8, lift = release + .6, close = lift + 1.4;
+const showInside = true;   // 改成 false，比较只看到推拉动作时，能否解释故障。
+const ink = '#43261C', paper = '#F7EED8', red = '#C33826';
+const wood = (x, y, w, h, fill) => box(x, y, w, h, 4, { fill, stroke: ink, width: 3 });
+const progress = (t, at, duration) => ease.inOutCubic(seg(t, at, at + duration));
+
+function drawer(back) {
+  const front = back - 620;
+  wood(front, 234, 620, 268, '#CB7844');
+  wood(front + 18, 253, 582, 230, '#EDB273');
+  // 细窄的榫口和两侧滑轨使开口方向清楚。
+  for (let x = front + 56; x < back - 40; x += 32) {
+    ctx.fillStyle = '#AC643A'; ctx.fillRect(x, 241, 12, 5); ctx.fillRect(x, 490, 12, 5);
+  }
+  for (const y of [330, 406]) wood(front - 62, y - 6, 42, 12, '#BD9145');
+  wood(front - 68, 303, 14, 130, '#F6BB43');
+  wood(front - 30, 213, 30, 310, '#AB552D');
+}
+
+function pencil(k) {
+  ctx.save(); ctx.translate(wall - length / 2, 368 - k * 263); ctx.rotate(-.13 * k);
+  ctx.translate(-length / 2, 0);
+  ctx.shadowColor = '#3F231959'; ctx.shadowBlur = 3 + 13 * k; ctx.shadowOffsetY = 5 + 12 * k;
+  box(34, -16, length - 34, 32, 4, { fill: red, stroke: ink, width: 2 });
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#F16B3E'; ctx.fillRect(36, -14, length - 68, 9);
+  ctx.fillStyle = '#932B17'; ctx.fillRect(36, 6, length - 68, 8);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(34, -16); ctx.lineTo(34, 16); ctx.closePath();
+  ctx.fillStyle = '#F1C999'; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(12, -6); ctx.lineTo(12, 6); ctx.fillStyle = ink; ctx.fill();
+  wood(length - 35, -16, 17, 32, '#C6C3AE');
+  ctx.restore();
+}
+
+await loadFonts([font(48, 700)]);
+window.DUR = close + 2.5;
+window.render = t => {
+  stage(paper);
+  const reveal = showInside ? progress(t, uncover, .65) : 0;
+  const up = progress(t, lift, .92);
+  const back = tween(t, [[.2, contact - 117], [hit, contact, ease.inQuad], [release, contact],
+    [release + .45, contact - 36], [close, contact - 36], [close + .9, wall]]);
+  text('抽屉为什么合不上？', 96, 120, 48, { weight: 700, color: ink });
+  ctx.translate(76, 0);
+  box(422, 205, 667, 356, 13, { fill: '#D7C9AC' });
+  wood(420, 197, 654, 342, '#906342');
+  wood(420, 220, wall - 420, 296, '#583B27');
+  for (const y of [224, 507]) box(421, y, wall - 421, 5, 1, { fill: '#CCB794' });
+  drawer(back);
+  if (showInside) pencil(up);
+  // 从开口侧逐渐揭开盖板。对照版始终盖住内部，不让文字泄露答案。
+  const edge = 420 + reveal * 655;
+  if (edge < 1073) {
+    ctx.save(); ctx.beginPath(); ctx.rect(edge - 2, 190, 660, 360); ctx.clip();
+    wood(420, 197, 654, 342, '#D89759');
+    for (let j = 1; j <= 7; j++) {
+      const y = 199 + j * 42;
+      ctx.fillStyle = '#AB622E'; ctx.fillRect(423, y, 648, 2);
+      ctx.fillStyle = '#EBB773'; ctx.fillRect(423, y + 2, 648, 2);
+    }
+    for (const x of [440, 1053]) for (const y of [216, 518]) disk(x, y, 4, ink);
+    ctx.restore();
+  }
+  if (showInside && t > uncover + .65 && t < release) {
+    ctx.strokeStyle = '#FFD56B'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(contact, 368, 29 + 4 * Math.sin(8 * t), 0, 2 * Math.PI); ctx.stroke();
+  }
+};
+window.render(0); window.READY = true;
+</script>
+</html>

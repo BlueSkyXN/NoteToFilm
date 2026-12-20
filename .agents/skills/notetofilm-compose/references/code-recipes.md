@@ -162,6 +162,17 @@ function emitter(t, { rate = 120, life = 1.2, origin, speed = 400, gravity = 600
 
 ## 9. 计数器
 
+柱长和数字需要同步时，先从镜内时间算一次进度，再用同一读数画柱和排字。下例中的 `k` 已缓动，若把它传给 `countUp`，传入 `{ease: ease.linear}` 以免数字先跑到终值。
+
+```js
+const k = ease.inOutCubic(seg(t, start, end));
+const shown = target * k;
+ctx.fillRect(x(0), y, x(shown) - x(0), height);
+text(shown.toFixed(1) + '%', right, y - 18, 36, { align: 'right' });
+```
+
+[同位对照示例](../assets/code-animation/index.html)中的 `82` 配 `unit: '%'` 表示 82%。`decimals` 取原数据需要的小数位，先核准来源再填。缺测用 `{label: '复检', value: null, missing: '未测'}`，不画柱和差值。把 100、82 换成 82、95 试一次，再换成 0、0。读数、括线位置和说明都要跟着变。只有一个数字、没有同步图形时，可以单独强调它落定的时刻。
+
 ```js
 const v = Math.round(lerp(0, 12800, ease.outExpo(seg(t, t0, t0 + 2.0))));
 const land = pulse(t, t0 + 2.0, 0.15);                         // 落定时砸一下

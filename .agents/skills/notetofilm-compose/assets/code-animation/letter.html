@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>一封信的旅程</title>
+<style>body{margin:0;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { stage, box, ctx, disk, text, font } from './kit.js';
+import { seg, ease, lerp, drawPath, loadFonts, partialPath } from './motion.js';
+import { shotAt } from './clips.js';
+window.READY = false;
+
+// 剪点按名义帧选场景。信封独立于三层背景，用同一个物件和同一枚邮戳接住两次剪切。
+const mark = 1.55, mapAt = mark + 1.05, homeAt = mapAt + 3.3, land = homeAt + .78;
+const route = [[320,346],[487,346],[595,238],[777,238],[879,340],[940,340]];
+const start = route[0], end = route.at(-1);
+const ink = '#183C4A', green = '#3B887F', paper = '#FFF2D4', orange = '#FA692F';
+const move = (u, a, b) => ease.inOutSine(seg(u, a, b));
+function path(points, color, width) {
+  ctx.beginPath(); ctx.moveTo(...points[0]);
+  for (const p of points.slice(1)) ctx.lineTo(...p);
+  if (width) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); }
+  else { ctx.closePath(); ctx.fillStyle = color; ctx.fill(); }
+}
+function oval(x, y, rx, ry, fill, angle = 0) {
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2); ctx.fill();
+}
+
+function letter(x, y, size, stamped, angle = 0, flat = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(size, size * flat);
+  ctx.lineCap = 'butt'; // 邮戳和地址线保持平头，不继承猫尾巴的圆头笔触。
+  box(-156,-88,320,192,6,{fill:'#112A3544'});
+  box(-160,-96,320,192,6,{fill:orange,stroke:ink,width:4});
+  for (let i=-148; i<143; i+=32) {
+    for (const top of [-88,78]) path([[i,top+9],[i+7,top],[i+22,top],[i+15,top+9]],paper);
+  }
+  box(61,-66,74,76,0,{fill:paper}); box(67,-60,62,64,0,{fill:ink});
+  disk(107,-42,11,'#FFC04B');
+  path([[67,-4],[85,-34],[104,-12],[117,-25],[129,-6],[129,4],[67,4]],green);
+  for (let y=14; y<=50; y+=18) path([[-121,y],[y===50?-35:14,y]],ink,5);
+  if (stamped) {
+    ctx.strokeStyle = ink; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(53,-26,38,0,2*Math.PI); ctx.stroke();
+    for (let i=0; i<3; i++) {
+      const y = -39 + i*13;
+      ctx.beginPath(); ctx.moveTo(8,y); ctx.bezierCurveTo(-29,y-16,-42,y+16,-79,y); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function sorting(t) {
+  stage(ink);
+  for (let i=0;i<19;i++) {
+    const x = 72*i-32;
+    box(x,196,65,300,15,{fill:'#376874'});
+    box(x+9,200,8,292,4,{fill:'#50838B'});
+  }
+  for (const y of [174,496]) box(0,y,1280,22,0,{fill:'#8AAFA8'});
+  for (let x=40;x<1280;x+=96) for (const y of [150,545]) disk(x,y,5,'#92B5AF');
+  for (let x=762;x<1170;x+=104) path([[x,288],[x+53,346],[x,404]],'#A4D1BA',14);
+  const arrive = ease.outCubic(seg(t,0,1.06));
+  letter(lerp(-40,start[0],arrive),start[1],1,t>=mark);
+  const press = ease.inQuad(seg(t,mark-.45,mark)) - ease.outCubic(seg(t,mark+.14,mark+.62));
+  const y = -98 + press*(start[1]+65);
+  box(266,y-336,113,335,16,{fill:'#BD8347',stroke:ink,width:5});
+  box(206,y-40,232,99,23,{fill:'#F6C660',stroke:ink,width:6});
+  box(223,y+29,198,20,6,{fill:'#935735'});
+}
+
+function map(u) {
+  stage('#F1E7CE');
+  // 背景只给方位，路线图中的长度不表达实际里程或耗时。
+  ctx.save(); ctx.translate(620,360); ctx.rotate(-.25);
+  for(let j=-5;j<=5;j++) for(let i=-6;i<=6;i++) {
+    const x=i*149+10*(j%2), y=j*102;
+    box(x,y,130,83,8,{fill:(i+3*j)%7===0?'#C6D7B1':'#E4D9BB'});
+    box(x+8,y+8,71,32,4,{fill:'#EFE5CA'});
+  }
+  ctx.restore();
+  const road = [[-20,184],[420,184],[779,543],[1310,543]];
+  path(road,paper,34);
+  ctx.beginPath(); ctx.moveTo(616,-10); ctx.bezierCurveTo(210,297,991,356,539,748);
+  ctx.lineWidth=87; ctx.strokeStyle='#97C6CA'; ctx.stroke();
+  ctx.setLineDash([10,13]); path(route,ink,5); ctx.setLineDash([]);
+  const progress = move(u,.45,2.8);
+  drawPath(ctx,route,progress,{width:12,color:ink});
+  for (const [x,y] of [start,end]) { disk(x,y,19,ink); disk(x,y,9,paper); }
+  for(const [p,label] of [[start,'寄出'],[end,'送达']]) {
+    text(label,p[0],p[1]+159,31,{align:'center',weight:700,color:ink});
+  }
+  const [x,y] = partialPath(route,progress).at(-1);
+  const shrink = move(u,.05,.6) - move(u,2.72,3.25);
+  letter(x,y,1-.62*shrink,true);
+}
+
+function home(u) {
+  stage('#EDBF78');
+  for (let x=0;x<1280;x+=76) box(x,0,2,518,0,{fill:'#DDAC62'});
+  box(0,472,1280,49,0,{fill:paper});
+  box(658,-48,568,569,3,{fill:paper});
+  box(686,-48,512,566,3,{fill:green});
+  for (const y of [-132,289]) box(732,y,420,182,8,{stroke:'#246A63',width:10});
+  box(745,173,390,88,10,{fill:'#D69A42',stroke:ink,width:4});
+  box(759,203,362,41,6,{fill:ink});
+  box(0,521,1280,199,0,{fill:'#BD6443'});
+  for (let y=569;y<720;y+=75) box(0,y,1280,4,0,{fill:'#A94738'});
+  oval(398,616,333,75,'#853D32'); oval(398,608,333,75,'#C14434');
+  oval(398,607,302,58,'#EE9951'); oval(398,607,289,53,'#C14434');
+
+  // 信落地以后，小猫才醒。眼睛看向来信，留一点时间等这个反应。
+  const awake = move(u,land-homeAt+.08,land-homeAt+.34);
+  oval(320,533,166,81,ink);
+  ctx.beginPath(); ctx.moveTo(217,577); ctx.bezierCurveTo(107,563,94,433,145,394-42*awake);
+  ctx.lineCap='round'; ctx.strokeStyle=ink; ctx.lineWidth=31; ctx.stroke();
+  for(const x of [380,472]) oval(x,599,54,18,'#102B3A');
+  ctx.save(); ctx.translate(452,533-37*awake);
+  path([[-76,-23],[-69,-110],[-10,-61],[27,-62],[83,-110],[77,-12]],ink);
+  path([[45,-61],[75,-94],[70,-49]],'#CC6A51');
+  oval(1,0,87,66,ink);
+  for(const x of [-14,52]) {
+    oval(x,-8,16,2+16*awake,'#FBD359');
+    if (awake>.18) oval(x+6,-8,6,15*awake,ink);
+  }
+  path([[13,9],[29,9],[21,17]],'#FFAD78');
+  for(const y of [15,25]) path([[55,y],[112,y+5]],paper,2);
+  ctx.restore();
+  const fall = ease.inQuad(seg(u,.08,land-homeAt));
+  const bounce = Math.sin(Math.PI*seg(u,land-homeAt,land-homeAt+.22));
+  const flatten = move(u,.36,land-homeAt);
+  letter(end[0]-38*fall, end[1]+251*fall-12*bounce,1,true,-.12*fall,1-.77*flatten);
+}
+
+await loadFonts([font(31,700)]);
+window.DUR = land + 1.82;
+const shots = [[0,sorting],[mapAt,t=>map(t-mapAt)],[homeAt,t=>home(t-homeAt)]];
+window.render = (t,frame) => shotAt(shots,t,frame)(t);
+window.render(0); window.READY=true;
+</script>
+</html>

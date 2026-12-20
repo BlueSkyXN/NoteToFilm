@@ -37,6 +37,21 @@ NoteToFilm 自有内容以 GPL-3.0-or-later 发布，见 [LICENSE](LICENSE)。�
 | [garden-skills](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills) 的 web-video-presentation、web-design-engineer 等技能 | MIT | 口播与画面分工、信息逐步揭示、设计工作方法 |
 | Z.ai 的 ZCode 官方插件 `video-agent-kit` 0.4.3，见随包 README 的 `video_watch_segment`、`qc_preview` | MIT | 按时间抽帧的联系表与局部复看、冻结/黑场/静音检测、中文分词断行、配音回听。NoteToFilm 用 `ntf sheet` 定位剪点，用 `ntf inspect --scan` 找到停留，再由剪辑者判断是否需要收短。 |
 
+### 可修改镜头与审片
+
+以下资料用于比较制作方法。新增的[五段镜头](.agents/skills/notetofilm-compose/references/shot-examples.md)使用 NoteToFilm 现有绘制工具和自行编写的场景、文案与素材。绘制工具中已有的改编见上方 garden-skills 条目。
+
+| 参考 | 上游许可 | 在本项目中的用法 |
+|---|---|---|
+| [iart-ai/motion-skills](https://github.com/iart-ai/motion-skills/blob/eaa73411fc299ef205c89ada88f0d74f018378d1/skills/talking-head-b-roll/SKILL.md)、[数据动画](https://github.com/iart-ai/motion-skills/blob/eaa73411fc299ef205c89ada88f0d74f018378d1/skills/chart-animation/SKILL.md) | MIT | 分清可提前建立的结构、同步读数和应保留的悬念。用当帧数值计算柱长和标签。 |
+| [taste-skill](https://github.com/Leonxlnx/taste-skill/blob/bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb/skills/taste-skill/SKILL.md) | MIT | 从题材本身寻找画面构思；结合观看尺寸比较主体与细节。 |
+| [OpenMontage 产品拍摄](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/skills/creative/commercial-product-video.md)、[录屏设计](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/skills/pipelines/screen-demo/scene-director.md) | AGPL-3.0 | 看清操作、反馈和遮挡前后的产品身份，按用途决定取景。 |
+| [cpp-3d-styles](https://github.com/petergpt/cpp-3d-styles/blob/839fc738a85513fc7bd14fb36076029e3d6ac89f/skills/code-to-video-cpp/references/atlas.md) | MIT | 在同一处指出修改入口、关键画面与换题材的做法，用抽屉遮挡对照比较解释效果。 |
+| [HyperFrames](https://github.com/heygen-com/hyperframes/blob/0d3311732fed7533ec5594e64daf9b20efc52fae/skills/hyperframes/references/review.md) | Apache-2.0 | 结合观看尺寸、剪点和具体事件定位问题，说明改哪里和保留什么。 |
+| [Remotion](https://github.com/remotion-dev/remotion/blob/f7bf0e882db6f7b06e0069bb418c6792f1ec2473/packages/core/src/use-current-frame.ts)、[文字布局](https://github.com/remotion-dev/remotion/blob/f7bf0e882db6f7b06e0069bb418c6792f1ec2473/packages/layout-utils/src/layouts/fit-text-on-n-lines.ts) | [Remotion License](https://github.com/remotion-dev/remotion/blob/f7bf0e882db6f7b06e0069bb418c6792f1ec2473/LICENSE.md) | 镜内时间与全片时间分开换算。结合本项目的中文换行规则测量文字。 |
+| [GSAP](https://github.com/greensock/GSAP/blob/5e6c35ff8eedea12d4f229129def635277d8b0f2/src/gsap-core.js#L390-L414) | [GSAP Standard License](https://gsap.com/community/standard-license/) | 用命名的事件时点安排相关动作，示例使用普通 JavaScript 计算相对时间。 |
+| [blender-skills](https://github.com/arjun988/blender-skills/blob/7b6c2b12b00c9774d4e504f785db32ce9761f250/.claude/skills/references/reference-image-match.md) | MIT | 比较产品前先对齐视角，按轮廓、结构、表面细节的顺序查差异。 |
+
 ## garden-skills 许可文本
 
 ```text
