@@ -65,21 +65,27 @@ def _windows(info, start, end, cuts, cut_padding, timeline):
 
 
 def _fixed_frames(source, window, fps, cell_width, quality, frames_dir):
-    span = window['end_seconds'] - window['start_seconds']
-    # Keep the first decoded frame of each sampling interval and label it with its own timestamp.
-    bucket = f'floor(t*{fps:g}+1e-6)'
-    select = f"select='isnan(prev_selected_t)+gte({bucket}-floor(prev_selected_t*{fps:g}+1e-6),1)'"
-    log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin',
-                             '-ss', f"{window['start_seconds']:.6f}", '-t', f'{span:.6f}', '-i', str(source),
-                             '-an', '-vf', f'{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
+    start, end = window['start_seconds'], window['end_seconds']
+
+    # 按窗口起点划分取样间隔，保留每格首帧在全片中的原始时间戳。
+    def bucket(stamp):
+        return f'floor(({stamp}-{start:.12f})*{fps:g}+1e-6)'
+
+    select = f"select='isnan(prev_selected_t)+gt({bucket('t')},{bucket('prev_selected_t')})'"
+    # 变帧率视频的首个新帧可能晚于起点。直接按全片时间截断，避免从该帧再算一遍窗口时长。
+    log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin', '-copyts', '-start_at_zero',
+                             '-ss', f'{start:.6f}', '-i', str(source), '-an',
+                             '-vf', f'trim=end={end:.6f},{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
                              '-q:v', str(quality), str(frames_dir / 'f_%05d.jpg')], timeout=600).stderr
-    stamps = [float(v) for v in re.findall(r'Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)', log)]
+    # pts_time 是格式化的显示值。用整数 PTS 和时间基判定剪点两侧的镜号与字幕。
+    base = re.search(r'Parsed_showinfo.*?config in time_base:\s*(\d+)/(\d+)', log)
+    num, den = map(int, base.groups()) if base else (0, 0)
+    ticks = re.findall(r'Parsed_showinfo.*?\bpts:\s*(-?\d+)', log)
     files = sorted(frames_dir.glob('f_*.jpg'))
-    if not files or len(stamps) != len(files):
+    if not files or len(ticks) != len(files) or not num or not den:
         raise NTFError('sheet_no_frames', '该窗口没有解出可标注时间的画面；检查起止时间或源视频。',
-                       {'window': window, 'frames': len(files), 'timestamps': len(stamps)})
-    return [{'path': path, 'time_seconds': round(window['start_seconds'] + stamp, 3)}
-            for path, stamp in zip(files, stamps)]
+                       {'window': window, 'frames': len(files), 'timestamps': len(ticks)})
+    return [{'path': path, 'time_seconds': int(tick) * num / den} for path, tick in zip(files, ticks)]
 
 
 def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=None, cuts=False,
@@ -90,7 +96,7 @@ def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=No
         from PIL import Image, ImageDraw
     except ImportError as exc:
         raise NTFError('render_dependency_missing', '联系表需要 render 依赖中的 Pillow。') from exc
-    from .changes import DEFAULT_FPS
+    from .changes import DEFAULT_FPS, ReviewWindow
     review = adaptive or changes or events is not None
     if review and cuts:
         raise NTFError('sheet_parameters', '剪点联系表请单独使用 --cuts，自动选帧或事件检查另选输出目录。')
@@ -109,17 +115,22 @@ def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=No
     info = probe(source)
     if info['kind'] != 'video' or not info.get('duration_seconds'):
         raise NTFError('sheet_parameters', '联系表只处理可测得时长的视频。')
-    parsed = _read_timeline(timeline, info) if timeline else None
-    windows = _windows(info, start, end, cuts, cut_padding, parsed)
-    planned = sum(max(1, math.ceil((w['end_seconds'] - w['start_seconds']) * fps)) for w in windows)
-    if not review and planned > MAX_FRAMES:
-        raise NTFError('sheet_too_many_frames', f'本次约需 {planned} 帧，超过 {MAX_FRAMES}；降低 --fps 或缩小查看窗口。',
-                       {'planned_frames': planned, 'limit': MAX_FRAMES})
     output = Path(output).expanduser().resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise NTFError('output_exists', '选择一个空目录保存联系表，保留之前的查看记录。')
     if source.is_relative_to(output):
         raise NTFError('output_input_collision', '联系表目录不能包含源视频。')
+    if review:
+        # 事件和变化以首个显示帧为零点，时间表也须按同一画面时钟核对。
+        clock = ReviewWindow(source, info, start, end, require_duration=bool(timeline))
+        info = {**info, 'duration_seconds': float(clock.duration)}
+    parsed = _read_timeline(timeline, info) if timeline else None
+    if not review:
+        windows = _windows(info, start, end, cuts, cut_padding, parsed)
+        planned = sum(max(1, math.ceil((w['end_seconds'] - w['start_seconds']) * fps)) for w in windows)
+        if planned > MAX_FRAMES:
+            raise NTFError('sheet_too_many_frames', f'本次约需 {planned} 帧，超过 {MAX_FRAMES}；降低 --fps 或缩小查看窗口。',
+                           {'planned_frames': planned, 'limit': MAX_FRAMES})
     quality = max(2, min(31, round(31 - jpeg_quality * 29 / 95)))
     font, small = _label_font(15), _label_font(13)
     scene_windows, _, cues = parsed if parsed else ({}, {}, [])
@@ -129,8 +140,8 @@ def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=No
     rate_label = f'{fps:g} fps'
     if review:
         from .review_sheet import plan_review, prepare_images
-        clock, frames, details, meta = plan_review(source, info, fps=fps, start=start, end=end, scenes=scene_windows,
-                                                   adaptive=adaptive, changes=changes, events=events, budget=budget or 96)
+        frames, details, meta = plan_review(clock, fps=fps, scenes=scene_windows,
+                                            adaptive=adaptive, changes=changes, events=events, budget=budget or 96)
         result.update(meta)
         if meta['mode'] == 'events':
             result['fps'] = None
@@ -151,9 +162,10 @@ def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=No
             else:
                 frames = _fixed_frames(source, window, fps, cell_width, quality, frames_dir)
             for frame in frames:
-                t = frame['time_seconds']
-                frame['scene_ids'] = [sid for sid, (a, b) in scene_windows.items() if a - 1e-6 <= t < b]
-                frame['subtitle'] = next((text for a, b, text in cues if a - 1e-6 <= t < b), None)
+                # 起点和终点使用相同的微秒容差，避免硬切首帧仍带着前一镜的编号和字幕。
+                t = frame['time_seconds'] + 1e-6
+                frame['scene_ids'] = [sid for sid, (a, b) in scene_windows.items() if a <= t < b]
+                frame['subtitle'] = next((text for a, b, text in cues if a <= t < b), None)
             record = {**window, 'sheets': []}
             for first in range(0, len(frames), max_cells):
                 batch = frames[first:first + max_cells]

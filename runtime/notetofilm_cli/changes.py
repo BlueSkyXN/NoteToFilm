@@ -20,22 +20,32 @@ SQUARE = [i * i for i in range(256)]
 class ReviewWindow:
     """时间相对首个显示帧。窗口左闭右开，开头可落在已有帧的显示期内。"""
 
-    def __init__(self, source, info, start=None, end=None, *, strict=False):
+    def __init__(self, source, info, start=None, end=None, *, strict=False, require_duration=False):
         if info['kind'] != 'video':
             raise NTFError('review_parameters', '变化分析和事件取帧需要视频文件。')
         if any(not math.isfinite(v) or isinstance(v, bool) for v in (start, end) if v is not None):
             raise NTFError('review_parameters', '查看窗口须使用有限的秒数。')
         self.source, self.info = source, info
-        self.times, self.duration, self.origin = video_clock(source, info, until=end, strict=strict)
-        self.start = Fraction(str(start)) if start is not None else Fraction(0)
-        self.end = min(self.duration, Fraction(str(end))) if end is not None else self.duration
+        self.times, self.duration, self.origin = video_clock(
+            source, info, until=end, strict=strict, require_duration=require_duration)
+        self.start = Fraction(str(self.align_time(start))) if start is not None else Fraction(0)
+        self.end = min(self.duration, Fraction(str(self.align_time(end)))) if end is not None else self.duration
         if not 0 <= self.start < self.end:
             raise NTFError('review_parameters', '检查 --start 和 --end，窗口须与片长相交且起点早于终点。')
         self.first = self.at(self.start)
         self.last = bisect_left(self.times, float(self.end)) - 1
 
+    def align_time(self, moment):
+        """累加镜长可能与帧时间相差几个浮点末位。窗口、事件和前后取样按同一帧界对齐。"""
+        at = float(moment)
+        i = bisect_left(self.times, at)
+        for stamp in self.times[max(0, i - 1):i + 1]:
+            if math.isclose(at, stamp, rel_tol=1e-12):
+                return stamp
+        return at
+
     def at(self, moment):
-        return bisect_right(self.times, float(moment)) - 1
+        return bisect_right(self.times, self.align_time(moment)) - 1
 
     def seconds(self, index):
         return self.times[index]
@@ -47,7 +57,8 @@ class ReviewWindow:
         count = math.ceil((self.end - self.start) / step)
         if count > MAX_SAMPLES:
             raise NTFError('review_too_many_samples', f'扫描超过 {MAX_SAMPLES} 个采样时点，请降低 --fps 或用 --start 和 --end 分段查看。')
-        return sorted({self.at(self.start + n * step) for n in range(count)} | {self.last})
+        # 小数形式的终点可能略大于整帧时刻，向上取整后仍须排除窗口外的帧。
+        return sorted({min(self.last, self.at(self.start + n * step)) for n in range(count)} | {self.last})
 
 
 def _regions(active, width, height):
@@ -119,6 +130,7 @@ def difference(before, after):
 def scan_changes(window, fps, scenes):
     """只保留前一帧和最近一次明显变化后的画面，累积慢变化。"""
     indices = window.samples(fps)
+    spans = [(sid, window.align_time(start), window.align_time(end)) for sid, (start, end) in scenes.items()]
     pairs = []
     previous = anchor = None
     for index, image in video_frames(window.source, window.info, indices, max_side=MAX_SIDE):
@@ -131,7 +143,7 @@ def scan_changes(window, fps, scenes):
             if diff:
                 a, b = window.seconds(first), window.seconds(index)
                 pairs.append({'before_frame': first, 'after_frame': index, 'before_seconds': a, 'after_seconds': b,
-                              'scene_ids': [sid for sid, (start, end) in scenes.items() if start <= b and end > a],
+                              'scene_ids': [sid for sid, start, end in spans if start <= b and end > a],
                               **diff})
                 anchor = (index, image)
         else:
@@ -175,8 +187,8 @@ def change_report(source, info, *, fps=None, start=None, end=None, timeline=None
     from .io import read_json
     from .preview import _timeline
     if window is None:
-        window = ReviewWindow(source, info, start, end)
-    scenes = _timeline(read_json(timeline), info['duration_seconds'], info.get('fps') or 30) if timeline else {}
+        window = ReviewWindow(source, info, start, end, require_duration=bool(timeline))
+    scenes = _timeline(read_json(timeline), float(window.duration), info.get('fps') or 30) if timeline else {}
     report, pairs = scan_changes(window, DEFAULT_FPS if fps is None else fps, scenes)
     report['items'] = sorted(ranked_changes(pairs, 100)[:100], key=lambda p: p['after_frame'])
     report['omitted_pairs'] = len(pairs) - len(report['items'])

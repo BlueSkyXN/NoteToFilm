@@ -15,7 +15,7 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 
 只需一段时用 `ntf clip`，整片过大时可用 `ntf proxy` 制作小样。排查闪帧或短暂断音时，可从 `ntf inspect FILE --anomalies` 的建议区间开始复看。按[原片时间](references/review/focus.md)记录返修位置。
 
-按目标尺寸和原速判断观众能否完成观看任务。例如教学停在操作反馈上有助于跟做，若要表现反应却切在反应前，才需要改剪点。分清可查的错误、本片目标落空和可选的改法。只改局部时关注该处、邻近剪点和受影响的后续时段。
+先看实际输出，再对照材料和原稿。按目标尺寸和原速检查关键动作与阅读窗口。例如教学片停在操作反馈上有助于跟做，切在反馈出现之前才影响理解。只要审片意见就报告发现。受托制片时，在授权范围内修正错字、遮挡或剪点，保留旧版，用新输出复查同一处。单纯的审美偏好无需反复重做。
 
 ## 需要制作或返修时
 
@@ -27,7 +27,9 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 - 按作品选择原声、旁白、配乐、音效或静默。混音、旁白让位与原创配乐见[声音后期](references/sound-mix.md)。使用字幕或配字时核对字体、实际文字和可读时间。
 - 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。只想检查清单和时间安排时用 `ntf check PROJECT --manifest FILE`，需要保存预排记录时用 `ntf compose PROJECT --manifest FILE --plan-only`。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
 
-局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。看 `reuse.picture` 和 `reuse.audio` 区分单独沿用的画面或声音。只调原声音量时，复查混音轨和独立原声轨。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。对照新旧窗口复查转场、后续镜头和全片混音。
+局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。看 `reuse.picture` 和 `reuse.audio` 区分单独沿用的画面或声音。只调原声音量时，复查混音轨和独立原声轨。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。
+
+改完直接看新版的相应片段，按影响复查相邻转场、后续镜头或混音。需要在多版中反复定位同一动作时，可用 `sheet --events` [按镜号取前后帧](references/review/focus.md)。
 
 排查编码、混音或烧字时，可在 `compose` 或 `run` 中加 `--keep-intermediates`。正常合成在成功登记后移除当次临时文件，保留返修片段和交付分轨。旧 WAV 缓存可以直接和新 FLAC 混用。需要给剪辑师分轨时，用 `--stems` 导出 WAV。用 `ntf storage PROJECT --files` 查看占用，整理旧版先用 `ntf clean PROJECT --render ID` 预览。
 
