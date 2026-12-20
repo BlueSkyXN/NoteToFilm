@@ -27,7 +27,9 @@ description: "剪辑和合成已有媒体，安排字幕、画面与声音，审
 - 按作品选择原声、旁白、配乐、音效或静默。混音、旁白让位与原创配乐见[声音后期](references/sound-mix.md)。使用字幕或配字时核对字体、实际文字和可读时间。
 - 用 `ntf import` 登记外部媒体，保留自写页面、混音和剪辑的可编辑源及引用区间。按计划执行合成动作，或用 `ntf compose PROJECT --manifest FILE` 编码。只想检查清单和时间安排时用 `ntf check PROJECT --manifest FILE`，需要保存预排记录时用 `ntf compose PROJECT --manifest FILE --plan-only`。素材不足时定位缺口，可重组、补画面或有意停留，不能直接截掉旁白。
 
-局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。看 `reuse.picture` 和 `reuse.audio` 区分单独沿用的画面或声音。只调原声音量时，复查混音轨和独立原声轨。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。对照新旧窗口复查转场、后续镜头和全片混音。
+局部返修可用 `ntf diff PROJECT --from OLD --manifest FILE` 预看改动，合成时加 `--reuse-from OLD` 沿用可核验的片段。看 `reuse.picture` 和 `reuse.audio` 区分单独沿用的画面或声音。只调原声音量时，复查混音轨和独立原声轨。出片后用 `ntf diff PROJECT --from OLD --to NEW --expect-scene s03` 核对目标镜头以外的变化。把 ID 换成实际值。
+
+改完直接看新版的相应片段，按影响复查相邻转场、后续镜头或混音。需要在多版中反复定位同一动作时，可用 `sheet --events` [按镜号取前后帧](references/review/focus.md)。
 
 排查编码、混音或烧字时，可在 `compose` 或 `run` 中加 `--keep-intermediates`。正常合成在成功登记后移除当次临时文件，保留返修片段和交付分轨。旧 WAV 缓存可以直接和新 FLAC 混用。需要给剪辑师分轨时，用 `--stems` 导出 WAV。用 `ntf storage PROJECT --files` 查看占用，整理旧版先用 `ntf clean PROJECT --render ID` 预览。
 

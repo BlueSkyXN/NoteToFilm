@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 from pathlib import Path
 
-from .changes import ReviewWindow, ranked_changes, scan_changes
+from .changes import ranked_changes, scan_changes
 from .compare import _crop_frame, _fit
 from .errors import NTFError
 from .io import read_json
@@ -18,16 +18,45 @@ def _number(value):
     return type(value) is int or isinstance(value, float) and math.isfinite(value)
 
 
-def _read_events(path, window):
+def _event_time(value, n, window, scenes):
+    if not isinstance(value, dict):
+        if not _number(value) or not 0 <= Fraction(str(value)) < window.duration:
+            raise NTFError('sheet_events', f'第 {n} 个事件的 time 需要片内秒数，或镜号 scene 和镜内秒数 offset。')
+        return value
+    scene, offset = value.get('scene'), value.get('offset')
+    if (set(value) != {'scene', 'offset'} or not isinstance(scene, str) or not scene
+            or not _number(offset) or offset < 0):
+        raise NTFError('sheet_events', f'第 {n} 个事件的 time 对象只需镜号 scene 和非负的镜内秒数 offset。')
+    if not scenes:
+        raise NTFError('sheet_events', f'第 {n} 个事件按镜号定位，请用 --timeline 提供本版成片的时间表。')
+    if scene not in scenes:
+        raise NTFError('sheet_events', f'第 {n} 个事件找不到镜头 {scene}，请核对镜号和本版时间表。')
+    start, end = scenes[scene]
+    # 先按输入的十进制秒数相加，避免 0.7 + 0.11 落到 --start 0.81 之前。
+    moment = Fraction(str(start)) + Fraction(str(offset))
+    if moment >= Fraction(str(end)) or math.isclose(float(moment), end, rel_tol=1e-12):
+        raise NTFError('sheet_events', f'第 {n} 个事件超出镜头 {scene}，请按本版镜内动作调整 offset，不含镜头终点。')
+    # 多次累加镜长时，恰好在帧边界的事件可能差几个浮点末位。对齐显示时间，不按平均帧率推算。
+    at = float(moment)
+    i = bisect_left(window.times, at)
+    for stamp in window.times[max(0, i - 1):i + 1]:
+        if math.isclose(at, stamp, rel_tol=1e-12):
+            at = stamp
+            break
+    if Fraction(str(at)) >= window.duration:
+        raise NTFError('sheet_events', f'第 {n} 个事件超出画面时长，请核对镜头 {scene} 和本版时间表。')
+    return at
+
+
+def _read_events(path, window, scenes):
     data = read_json(Path(path).expanduser())
     events = data.get('events') if isinstance(data, dict) else None
     if not isinstance(events, list) or not 1 <= len(events) <= 600:
         raise NTFError('sheet_events', '事件文件需要 events 数组，含 1–600 个事件。')
     result = []
     for n, event in enumerate(events, 1):
-        t = event.get('time') if isinstance(event, dict) else None
-        if not _number(t) or not 0 <= Fraction(str(t)) < window.duration:
-            raise NTFError('sheet_events', f'第 {n} 个事件的 time 须为片内秒数，从首帧起算，不含片尾。')
+        value = event.get('time') if isinstance(event, dict) else None
+        t = _event_time(value, n, window, scenes)
         for key in ('subject', 'type', 'expected'):
             if key in event and not isinstance(event[key], str):
                 raise NTFError('sheet_events', f'第 {n} 个事件的 {key} 须为文字。')
@@ -42,8 +71,11 @@ def _read_events(path, window):
             continue
         indices = [window.at(max(window.start, moment - Fraction(1, 4))), window.at(moment),
                    min(window.last, window.at(moment + Fraction(1, 4)))]
-        result.append({**{k: event[k] for k in ('time', 'subject', 'type', 'expected', 'crop') if k in event},
-                       'id': f'E{n}', 'frame_indices': indices, 'frame_times': [window.seconds(i) for i in indices]})
+        item = {k: event[k] for k in ('subject', 'type', 'expected', 'crop') if k in event}
+        if isinstance(value, dict):
+            item['anchor'] = value
+        result.append({**item, 'time': t, 'id': f'E{n}', 'frame_indices': indices,
+                       'frame_times': [window.seconds(i) for i in indices]})
     if not result:
         raise NTFError('sheet_events', '查看窗口内没有事件，请检查 time、--start 和 --end。')
     return result
@@ -97,11 +129,10 @@ def _local_details(items, limit):
     return sorted(rows, key=lambda row: row[1][0])
 
 
-def plan_review(source, info, *, fps, start, end, scenes, adaptive, changes, events, budget):
-    window = ReviewWindow(source, info, start, end)
+def plan_review(window, *, fps, scenes, adaptive, changes, events, budget):
     selected = defaultdict(set)
     details = []
-    requested = _read_events(events, window) if events is not None else []
+    requested = _read_events(events, window, scenes) if events is not None else []
     for event in requested:
         indices = event['frame_indices']
         for index in indices:
@@ -146,7 +177,7 @@ def plan_review(source, info, *, fps, start, end, scenes, adaptive, changes, eve
         meta['changes'] = {**summary, 'items': items, 'omitted_pairs': len(pairs) - len(items)}
     meta['selected_frames'] = len(selected)
     frames = [{'frame_index': i, 'time_seconds': window.seconds(i), 'reasons': sorted(selected[i])} for i in sorted(selected)]
-    return window, frames, details, meta
+    return frames, details, meta
 
 
 def _locator(image, region, size):
@@ -170,7 +201,7 @@ def prepare_images(window, frames, details, work, output, cell_width, quality, f
     requests = defaultdict(list)
     for n, (_, indices, region) in enumerate(details):
         for col, index in enumerate(indices, 1):
-            requests[index].append((n, col, region, col == len(indices)))
+            requests[index].append((n, col, region))
     width = min(640, max(320, cell_width))
     size = (width, round(width * .6))
     by_index = {f['frame_index']: f for f in frames}
@@ -180,13 +211,14 @@ def prepare_images(window, frames, details, work, output, cell_width, quality, f
         thumb = image.resize((cell_width, max(1, round(cell_width * image.height / image.width))),
                              Image.Resampling.LANCZOS)
         thumb.save(frame['path'])
-        for n, col, region, last in requests[index]:
+        for n, col, region in requests[index]:
             try:
                 crop = _crop_frame(image, region)
             except NTFError as exc:
                 raise NTFError('sheet_events', f'{details[n][0][0]} 的裁区不足一个像素，请增大 crop。') from exc
             _fit(crop, size).save(work / f'{n}_{col}.png')
-            if last:
+            # 全景对准要看的状态。两帧时为 After，三帧时为 At 或 During。
+            if col == 2:
                 _locator(image, region, size).save(work / f'{n}_0.png')
     return _detail_boards(window, details, work, output, size, quality, font)
 
@@ -208,7 +240,8 @@ def _detail_boards(window, details, work, output, size, quality, font):
                 y = i * (height + label + gap) + gap
                 times = [window.seconds(j) for j in indices]
                 headers = ['Before', 'At' if prefix == 'E' else 'During', 'After'] if columns == 4 else ['Before', 'After']
-                titles = [f"{'/'.join(ids)}   Overview"] + [f'{title}   {t:.3f}s' for title, t in zip(headers, times)]
+                titles = [f"{'/'.join(ids)}   Overview   {times[1]:.3f}s"]
+                titles.extend(f'{title}   {t:.3f}s' for title, t in zip(headers, times))
                 for col, title in enumerate(titles):
                     x = gap + col * (width + gap)
                     with Image.open(work / f'{n}_{col}.png') as part:

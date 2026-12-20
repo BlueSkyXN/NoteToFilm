@@ -169,6 +169,19 @@ class ReviewChanges(unittest.TestCase):
         with Image.open(page['path']) as image:
             self.assertEqual([image.getpixel((6 + col * 326 + 160, 128))[0] > 200 for col in (1, 2, 3)],
                              [False, True, False])
+            self.assertGreater(image.getpixel((6 + 88, 32 + 6 + 56))[0], 200)
+
+    def test_event_overview_shows_the_target_frame_not_the_later_state(self):
+        events = self.json('blink-event', {'events': [
+            {'time': {'scene': 'b', 'offset': .4}, 'crop': [.175, .1333, .2, .3556]}]})
+        result = contact_sheet(self.clip, output=self.root / 'states', timeline=self.timeline, events=events)
+        page, = result['detail_sheets']
+        self.assertEqual(page['rows'][0]['frame_times'], [.6, .9, 1.1])
+        with Image.open(page['path']) as image:
+            # 目标在 0.9 秒仍可见，后一帧已消失。黄框内的全景和 At 一致。
+            self.assertGreater(image.getpixel((6 + 88, 32 + 6 + 56))[0], 200)
+            self.assertGreater(image.getpixel((6 + 2 * 326 + 160, 128))[0], 200)
+            self.assertLess(image.getpixel((6 + 3 * 326 + 160, 128))[0], 20)
 
     def test_same_frame_budget_covers_four_brief_events_between_whole_seconds(self):
         intervals = [(35, 41), (110, 116), (167, 172), (228, 234)]
@@ -227,6 +240,68 @@ class ReviewChanges(unittest.TestCase):
         self.cli('sheet', self.clip, '--events', events, '--budget', '2', '--output', dest, error='sheet_budget')
         self.assertFalse(dest.exists())
 
+    def test_same_event_follows_a_scene_across_edits(self):
+        anchor = {'scene': 'b', 'offset': .1}
+        events = self.json('events', {'events': [
+            {'time': .6}, {'time': anchor, 'expected': '白块可见', 'crop': [.2, .2, .2, .2]}]})
+        before = self.cli('sheet', self.clip, '--timeline', self.timeline, '--events', events,
+                          '--output', self.root / 'before')
+        self.assertEqual([e['time'] for e in before['events']], [.6, .6])
+        self.assertNotIn('anchor', before['events'][0])
+        self.assertEqual(frames(before)[1]['reasons'], ['E1', 'E2'])
+        # 前镜加长，后镜从转场开始计时，0.7 + 0.1 应落在第 8 帧。
+        edited = self.json('edited', {'duration_seconds': 2, 'scenes': [
+            {'id': 'a', 'start_seconds': 0, 'end_seconds': .9},
+            {'id': 'b', 'start_seconds': .7, 'end_seconds': 2,
+             'transition': {'type': 'fade', 'duration_seconds': .2}}]})
+        after = self.cli('sheet', self.clip, '--timeline', edited, '--events', events, '--start', '.8',
+                         '--adaptive', '--output', self.root / 'after')
+        event, = after['events']
+        self.assertEqual((event['id'], event['anchor'], event['time']), ('E2', anchor, .8))
+        self.assertEqual(event['frame_indices'], [8, 8, 10])
+        self.assertEqual(event['expected'], '白块可见')
+        self.assertEqual(frames(after)[0]['scene_ids'], ['a', 'b'])
+        self.assertEqual(after['detail_sheets'][0]['rows'][0]['frame_times'], event['frame_times'])
+        saved = json.loads(Path(after['sheet_json']).read_text())
+        self.assertEqual(saved['events'], after['events'])
+
+    def test_scene_event_rejects_stale_or_ambiguous_times_before_writing(self):
+        dest = self.root / 'not-written'
+        for point in [{'scene': 'missing', 'offset': 0}, {'scene': 'a', 'offset': .5},
+                      {'scene': 'a', 'offset': -.1}, {'scene': 'a'}, {'scene': [], 'offset': 0},
+                      {'scene': 'b', 'offset': True}, {'scene': 'a', 'offset': float('inf')},
+                      {'scene': 'b', 'offset': 0, 'time': 1}]:
+            with self.subTest(point=point), self.assertRaises(NTFError) as exc:
+                contact_sheet(self.clip, timeline=self.timeline, output=dest,
+                              events=self.json('bad', {'events': [{'time': point}]}))
+            self.assertEqual(exc.exception.code, 'sheet_events')
+        events = self.json('events', {'events': [{'time': {'scene': 'b', 'offset': 0}}]})
+        with self.assertRaisesRegex(NTFError, '--timeline'):
+            contact_sheet(self.clip, output=dest, events=events)
+        self.assertFalse(dest.exists())
+
+    def test_scene_time_respects_window_bounds_between_display_frames(self):
+        timeline = self.json('point-timeline', {'duration_seconds': 2, 'scenes': [
+            {'id': 'a', 'start_seconds': .7, 'end_seconds': 2}]})
+        events = self.json('inside', {'events': [
+            {'time': {'scene': 'a', 'offset': .11}}, {'time': {'scene': 'a', 'offset': .18}}]})
+        result = contact_sheet(self.clip, output=self.root / 'inside', timeline=timeline, events=events,
+                               start=.81, end=.88)
+        self.assertEqual([(e['id'], e['time']) for e in result['events']], [('E1', .81)])
+        self.assertEqual(result['events'][0]['frame_times'], [.8, .8, .8])
+
+    def test_first_frame_after_a_cut_has_only_the_new_scene_and_caption(self):
+        split = .1 + .2
+        rows = [{'id': 'old', 'start_seconds': 0, 'end_seconds': split},
+                {'id': 'new', 'start_seconds': split, 'end_seconds': 2}]
+        timeline = self.json('cut', {'duration_seconds': 2, 'scenes': rows,
+                                     'subtitles': [{**s, 'text': s['id']} for s in rows]})
+        events = self.json('first-frame', {'events': [{'time': {'scene': 'new', 'offset': 0}}]})
+        result = contact_sheet(self.clip, output=self.root / 'cut', timeline=timeline, events=events)
+        before, at, _ = frames(result)
+        self.assertEqual((before['scene_ids'], before['subtitle']), (['old'], 'old'))
+        self.assertEqual((at['time_seconds'], at['scene_ids'], at['subtitle']), (.3, ['new'], 'new'))
+
     def test_vfr_nonzero_pts_and_single_display_frame(self):
         clip = movie(self.root / 'vfr.mkv', 'testsrc2=s=160x90:r=10:d=1',
                      '-vf', r'setpts=PTS+2/TB+if(gte(N\,5)\,0.7/TB\,0)', '-fps_mode', 'vfr')
@@ -240,6 +315,21 @@ class ReviewChanges(unittest.TestCase):
         alone = contact_sheet(clip, output=self.root / 'alone', adaptive=True, start=.61, end=1.17)
         self.assertEqual(alone['selected_frames'], 1)
         self.assertEqual(alone['changes']['items'], [])
+
+        timeline = self.json('vfr-timeline', {'duration_seconds': 1.7, 'scenes': [
+            {'id': 'slow', 'start_seconds': .4, 'end_seconds': 1.7}]})
+        points = self.json('points', {'events': [
+            {'time': {'scene': 'slow', 'offset': 0}},
+            {'time': {'scene': 'slow', 'offset': .4}},
+            {'time': {'scene': 'slow', 'offset': .8}}]})
+        review = contact_sheet(clip, output=self.root / 'by-scene', timeline=timeline, events=points)
+        self.assertEqual(review['media']['duration_seconds'], 1.7)
+        self.assertEqual([e['time'] for e in review['events']], [.4, .8, 1.2])
+        self.assertEqual([e['frame_times'][1] for e in review['events']], [.4, .4, 1.2])
+        partial = contact_sheet(clip, output=self.root / 'partial', timeline=timeline, events=points, end=1)
+        self.assertEqual([e['time'] for e in partial['events']], [.4, .8])
+        changes = inspect_media(clip, changes=True, timeline=timeline, start=.4, end=1.3, change_fps=10)
+        self.assertEqual(changes['changes']['sampled_frames'], 2)
 
     def test_reported_fractional_seconds_round_trip_to_the_same_frame(self):
         clip = movie(self.root / 'one.mp4', 'color=black:s=320x180:r=30:d=0.4',

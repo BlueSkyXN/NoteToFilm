@@ -1,10 +1,20 @@
 # 看哪里变了，核对哪里应该变
 
 - **找未知变化**。用 `ntf inspect FILM --changes --start 12 --end 16` 定位，或用 `ntf sheet FILM --changes --start 12 --end 16 --fps 8 --output DIR`。按实际问题打开 `detail_sheets` 中对应的局部图。先找全景中的黄框，再比较主体、字幕、背景或运镜。自动选帧间隔不均，按图下的时间判断。
-- **核对已知意图**。按[命令说明](../commands.md)中 `sheet --events` 的示例，从分镜、脚本或备稿取容易漏看的动作，换算到最终 MP4 的时间。`ntf sheet FILM --events work/review-events.json --output DIR` 也可加 `--adaptive`。即使没有变化也按编号核对预期，例如绿灯是否亮起、旧红灯是否熄灭。给定 `crop` 时看全景和三个局部时点（目标时刻与前后各 0.25 秒，超出范围取边界）。`expected` 供审片者对照，工具只负责取图。
+- **核对已知意图**。按[命令说明](../commands.md)从分镜、脚本或备稿取容易漏看的动作。已知成片秒数时用 `ntf sheet FILM --events work/review-events.json --output DIR`。即使没有变化也按编号核对预期，例如绿灯是否亮起、旧红灯是否熄灭。给定 `crop` 时看全景和三个局部时点（目标时刻与前后各 0.25 秒，超出范围取边界）。`expected` 供审片者对照，工具只负责取图。
 - **查短暂状态**。题签可选淡入结束、淡出开始之间的时点，核对文字是否完整、是否留足阅读时间。若两个镜头意外同刻起跳或文字尚未出现就切走，先查时间表和锚点。
 
 数字在变时，把标签和数字当成一句话读一遍。例如读数从原始值走向目标值，半途仍标“原始值”就可能把插值误认成实测值。可以改成“调整中”，或让两端的真实读数固定，只动示意图形。回看变化开始前、中途和停稳后，确认旁白、单位和画面说的是同一件事。
+
+## 按镜号复查同一动作
+
+前面加了片头，要核对的动作在本镜内没有移动，可以让每版时间表分别定位。例如把下面的事件存入 `work/review-events.json`，从镜头 `confirm` 的成片起点算起 0.6 秒。转场重叠也算在镜内。
+
+```json
+{"events":[{"time":{"scene":"confirm","offset":0.6},"expected":"退回标记出现，仍能读到原件编号"}]}
+```
+
+用 `ntf sheet FILM --timeline TIMELINE --events work/review-events.json --output DIR`，每版配自己的成片、时间表和新输出目录。用返回的 `events[].time` 查该版 `trace --at`，用 `frame_times` 看实际取到的帧。邻帧可能在另一镜。若换过素材、裁过开头、调过速度或改过镜内动作，先按[剪入与变速](../timeline.md)重新确定镜内秒数。原片时间不能直接当作 `offset`。
 
 ## 从提示回到原片
 

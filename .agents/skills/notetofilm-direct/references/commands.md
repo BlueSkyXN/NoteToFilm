@@ -56,7 +56,7 @@
 | 定位画面变化，列出前后时刻和裁区 | `ntf inspect FILE --changes [--timeline TIMELINE] [--start 12 --end 16 --fps 8]` |
 | 长片概览，限制查看的源帧数 | `ntf sheet FILE --adaptive --budget 48 --output DIR [--timeline TIMELINE]` |
 | 看局部变化的全景位置和前后放大图 | `ntf sheet FILE --changes --start 12 --end 16 --output DIR` |
-| 按设计时点核对动作和文字 | `ntf sheet FILE --events events.json --output DIR [--adaptive]` |
+| 按全片秒数或镜内时点核对动作和文字 | `ntf sheet FILE --events events.json --output DIR [--timeline TIMELINE] [--adaptive]` |
 | 并排看指定时刻的画面、比较候选图 | `ntf compare A.mp4 B.mp4 --at 3 --at 9 --output DIR` / `ntf compare a.png b.png c.png --output DIR` |
 | 剪点两侧叠图核对位置 | `ntf compare prev.mp4@11.0 next.mp4@0.1 --overlay --output DIR` |
 | 局部放大查小字和细节 | `ntf compare clip.mp4@12.2 --crop 0.1,0.75,0.45,0.15 --cell-width 640 --output DIR` |
@@ -255,7 +255,9 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 }
 ```
 
-`events` 包含 1–600 项。每项只需 `time`，以被审文件首个显示帧为零点，单位秒，小于片长。可选的 `subject`、`type`、`expected` 作为审片说明原样记录。给出 `crop` 时，`events_*.jpg` 并排显示全景位置、前、当时、后三幅局部图。按文件顺序用 E1、E2 等对照 `sheet.json` 的 `events`，C1、C2 等对应自动选中的 `changes.items`。窗口外的事件不取，落在同一帧的时刻共用一格。`frame_times` 是实际帧的显示起点，可能早于请求时刻。
+`events` 包含 1–600 项，每项只需 `time`。数字从被审文件首个显示帧起算，单位秒，不含片尾。要让事件跟着镜头移动，可写 `{"time":{"scene":"s03","offset":0.6}}` 并传入本版 `--timeline`。从镜头在成片中的起点算起，含进入转场，`offset` 为非负秒数，不含本镜终点。两种写法可以混用。结果的 `time` 始终是全片秒数，按镜号定位时另有 `anchor` 保留原来的 `scene` 和 `offset`。若镜内剪入点、速度或动作改变，重新核对偏移。
+
+可选的 `subject`、`type`、`expected` 作为审片说明原样记录。给出 `crop` 时，`events_*.jpg` 显示事件当时的全景和前、中、后三幅局部图。全景上标有取帧时刻。按文件顺序用 E1、E2 等对照 `sheet.json` 的 `events`，C1、C2 等对应自动选中的 `changes.items`。先核对所有事件，再按全片的 `--start`、`--end` 筛选。前后帧可跨剪点，落在同一帧的时刻共用一格。`frame_times` 是实际帧的显示起点，可能早于请求时刻。
 
 这三种 `sheet` 模式的 `--budget` 限制不同源帧的总数（2–600，默认 96），`--max-cells` 控制每张全景联系表的格数。事件和必要边界超预算时，按 `details.required` 增大预算或缩小窗口。`sheet.json` 的 `selected_frames` 给出选中帧数，`sheets[].frames[]` 给出帧号、时刻和选取原因，`detail_sheets` 列出局部图及每行时点。自动模式的 `fps` 是分析频率，列出的画面间隔可能不同。
 

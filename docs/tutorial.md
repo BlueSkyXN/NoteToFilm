@@ -120,7 +120,9 @@ ntf sheet FILM --changes --start 2 --end 4 --fps 8 --output review/detail
 
 运行 `ntf sheet FILM --events review/events.json --output review/light`。打开 `events_001.jpg` 看黄框、前一状态、指定时刻和后一状态。把 `crop` 省去就只看全景。若闪烁出现在取样间隔里，提高 `--budget` 也找不回来。可另用 `ntf sheet FILM --start 2 --end 4 --fps 30 --output review/frames` 加密取帧。单独使用 `--events` 时不加 `--fps`。要排除单帧异常，还需确认覆盖了目标区间的每一帧。取样范围和限制见[命令说明](../shared/commands.md)。
 
-改的时候先判断问题在哪一层（direct Skill 的常见做法有诊断表），只改那一层；旁白、时间轴不动时，前后两版可以直接并排比较。
+如果前面的片头还会改，指示灯仍在 `locate` 镜头开始后 0.6 秒变绿，可将上例的 `"time":2.4` 换成 `"time":{"scene":"locate","offset":0.6}`。给 `sheet` 加上 `--timeline TIMELINE`。假如该镜头起点从 1.8 秒提前到 1 秒，沿用同一份事件文件，新版检查点就从 2.4 秒移到 1.6 秒。若重剪了镜头内部，按实际动作更新偏移。
+
+改的时候先判断问题在哪一层（direct Skill 的常见做法有诊断表），只改那一层。旁白、时间轴不动时，前后两版可以直接并排比较。
 
 ### 按反馈找回要改的文件
 

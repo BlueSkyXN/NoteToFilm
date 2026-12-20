@@ -20,13 +20,14 @@ SQUARE = [i * i for i in range(256)]
 class ReviewWindow:
     """时间相对首个显示帧。窗口左闭右开，开头可落在已有帧的显示期内。"""
 
-    def __init__(self, source, info, start=None, end=None, *, strict=False):
+    def __init__(self, source, info, start=None, end=None, *, strict=False, require_duration=False):
         if info['kind'] != 'video':
             raise NTFError('review_parameters', '变化分析和事件取帧需要视频文件。')
         if any(not math.isfinite(v) or isinstance(v, bool) for v in (start, end) if v is not None):
             raise NTFError('review_parameters', '查看窗口须使用有限的秒数。')
         self.source, self.info = source, info
-        self.times, self.duration, self.origin = video_clock(source, info, until=end, strict=strict)
+        self.times, self.duration, self.origin = video_clock(
+            source, info, until=end, strict=strict, require_duration=require_duration)
         self.start = Fraction(str(start)) if start is not None else Fraction(0)
         self.end = min(self.duration, Fraction(str(end))) if end is not None else self.duration
         if not 0 <= self.start < self.end:
@@ -175,8 +176,8 @@ def change_report(source, info, *, fps=None, start=None, end=None, timeline=None
     from .io import read_json
     from .preview import _timeline
     if window is None:
-        window = ReviewWindow(source, info, start, end)
-    scenes = _timeline(read_json(timeline), info['duration_seconds'], info.get('fps') or 30) if timeline else {}
+        window = ReviewWindow(source, info, start, end, require_duration=bool(timeline))
+    scenes = _timeline(read_json(timeline), float(window.duration), info.get('fps') or 30) if timeline else {}
     report, pairs = scan_changes(window, DEFAULT_FPS if fps is None else fps, scenes)
     report['items'] = sorted(ranked_changes(pairs, 100)[:100], key=lambda p: p['after_frame'])
     report['omitted_pairs'] = len(pairs) - len(report['items'])

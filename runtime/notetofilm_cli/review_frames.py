@@ -20,7 +20,7 @@ def video_times(source, info, *, until=None):
     return times, duration
 
 
-def video_clock(source, info, *, until=None, strict=False):
+def video_clock(source, info, *, until=None, strict=False, require_duration=False):
     """返回相对首帧的时间、片长及首帧在容器中的时间，供声音和画面对齐。"""
     stream = str(info['video_stream_index'])
     # 短窗口只索引到窗口之后。有重排或帧间长停顿时，先确认确实跨过了终点。
@@ -44,7 +44,8 @@ def video_clock(source, info, *, until=None, strict=False):
         raise NTFError('compare_no_frame', '视频缺少可定位画面的时间戳。', {'input': str(source)}) from None
     if unit <= 0 or any(b < a or (strict and b == a) for a, b in zip(ticks, ticks[1:])):
         raise NTFError('compare_no_frame', '视频帧的显示时间顺序无效。', {'input': str(source)})
-    if partial and ((last - first) * unit < until or (strict and stream_info.get('duration_ts') is None)):
+    if partial and ((last - first) * unit < until or
+                    ((strict or require_duration) and stream_info.get('duration_ts') is None)):
         # 只有容器时长时，非零起点或较长的其他轨道会把片尾算得过晚。
         return video_clock(source, info, strict=strict)
 
