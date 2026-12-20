@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>从设备列表找到机柜里的同一台设备</title>
+<style>body{margin:0;background:#0d1923;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { start } from './locator.js';
+window.READY = false;
+// 默认用绘制的机柜。换用 ntf frames 抽出的 8:9 视频帧时，按实际返回值填写。
+// 例如 start({ rack: { frames: 240, fps: 30 } })，帧在 media/rack/。
+await start();
+window.READY = true;
+</script>
+</html>

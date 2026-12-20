@@ -89,6 +89,8 @@ ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --exp
 
 只想讨论创意、写脚本、审稿或按定稿配画面时，可以直接用 `notetofilm-direct`，无需建项目。看[同一项产品功能的三种剪法](.agents/skills/notetofilm-direct/references/commercial-example.md)，比较展台循环屏、售前演示和上岗培训各自值得保留的画面。
 
+想看具体镜头怎么做，可以打开[五段可修改的动画](.agents/skills/notetofilm-compose/references/shot-examples.md)。从[机柜定位](.agents/skills/notetofilm-compose/assets/shot-previews/locator.gif)看点击与反馈，从[一封信的旅程](.agents/skills/notetofilm-compose/assets/shot-previews/letter.gif)看同一物件怎样跨镜。每段都附带本地源码，支持换数据、改时点和重新渲染。
+
 按任务进入需要的 Skill。让同一份材料做表彰片，先看观众能否认出贡献者。做培训片，先看能否照着做对。导演从[用途](.agents/skills/notetofilm-direct/references/purpose.md)选择[讲法与投入](.agents/skills/notetofilm-direct/references/design-map.md)，已有方案或局部修改直接从相应环节开始。详见[技能布局](docs/skill-layout.md)。
 
 ## 安装到其他客户端
