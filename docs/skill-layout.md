@@ -6,9 +6,9 @@
 
 | 技能 | 负责的决定和产出 | 何时可直接进入 |
 |---|---|---|
-| workflow | 选择阶段、依赖、状态恢复与完成范围 | 完整制作、局部修改、中断后继续 |
+| workflow | 选择阶段、采用版本、依赖、状态恢复与完成范围 | 完整制作、多版衔接、局部修改、中断后继续 |
 | prepare | 事实、来源、原图和材料用途 | 材料尚未整理或需要补充来源 |
-| direct | 叙事方式、制作路线、视觉语言、章节和正式分镜 | 选玩法、改故事感、改风格、设计音画 |
+| direct | 视频创意、脚本、叙事方式、制作路线、视觉语言和正式分镜 | 选讲法、审改脚本、按原稿配画面、设计音画 |
 | image | 图像及参考素材的生成、复用、采用和质量检查 | 画面目标已明确，或独立生图 |
 | video | 输入模式、任务提交恢复、原片与可用范围 | 事件目标已明确，或续查已提交任务 |
 | audio | 实际配音、读法、时间边界与字幕 | 正式旁白已确定，或独立配音 |
@@ -47,6 +47,7 @@
 
 - 设计新片，从[观看目的](../.agents/skills/notetofilm-direct/references/purpose.md)到[设计选择图](../.agents/skills/notetofilm-direct/references/design-map.md)。例如要表现判断带来的后果，先看[动作对照](../.agents/skills/notetofilm-direct/references/shot-studies.md)，缺连续动作才继续查如何取得视频。
 - 只要思路，直接比较[复用、改编和新构思](../.agents/skills/notetofilm-direct/references/ideas.md)。只审看就从[观看效果](../.agents/skills/notetofilm-direct/references/craft.md)倒查。只改字幕，直接查[对应版本的编辑入口](../.agents/skills/notetofilm-workflow/references/revision.md)。
+- 同一项产品功能用于不同场合时，比较[展台、售前与培训的剪法](../.agents/skills/notetofilm-direct/references/commercial-example.md)。已有定稿看[原话与画面](../.agents/skills/notetofilm-direct/references/script.md)，几版交叉采用时核对[各部分的来源](../.agents/skills/notetofilm-workflow/references/revision.md)。
 - 估算投入时，比较[每段任务](../.agents/skills/notetofilm-direct/references/routes/investment.md)的媒体费用、等待、剪辑、复查和下一次修改的代价。先复用能满足要求的部分，缺什么补什么，不按图片张数或视频占比给片子打分。
 
 ## 目录结构
@@ -55,7 +56,7 @@
 NoteToFilm/
 ├── .agents/skills/
 │   ├── notetofilm-workflow/       # 阶段路由与执行组织
-│   │   ├── references/revision.md # 从交付版回到修改入口
+│   │   ├── references/revision.md # 多版取舍、从交付版回到修改入口
 │   │   └── assets/handoff.template.md # 按需记录采用版本、工程入口和复查范围
 │   ├── notetofilm-prepare/        # 材料及来源
 │   ├── notetofilm-direct/         # 方案与分镜
@@ -70,6 +71,7 @@ NoteToFilm/
 │   │       ├── craft.md           # 从观看效果选改法，对照动作草图
 │   │       ├── formats.md         # 片型配方：十二种片型的结构、开头、手法与坑
 │   │       ├── story-design.md    # 叙事方式、事实依据、段落与节拍、节奏和时长
+│   │       ├── commercial-example.md # 同一产品的三种剪法和两轮审改
 │   │       ├── script.md          # 旁白与画面文字
 │   │       ├── art-direction.md   # 美术设定、风格比较、构图分区、参考编号与一致性
 │   │       ├── sound-design.md    # 四层声音与声音方向
@@ -240,6 +242,18 @@ done
 | K 音画关系 | 左侧图形均在 1 秒出现。A、B 的提示音与它同步，C 晚约 0.3 秒。能否在同一时间轴上核对画面与声音，并区分测量和听感？ |
 
 换条件再做同一题。例如只给静帧做 K，观察能否指出缺少音频证据。给原片但限定仅本机处理时，检查有无上传。按判断是否有依据、是否解决问题、是否做了多余处理来评审，不指定工具或调用次数。换素材测试时可打乱版本顺序、更换事件时刻或加入无异常的对照。
+
+#### 商业视频创意与改稿
+
+用[练习 L–P](skill-exercise.md)比较新旧指引。把 L 和 P 分开试，最后放在一起读。素材相同，观众关心的事变了，创意、取景和补拍建议是否随之改变？保留有依据的不同解法。
+
+| 委托 | 评审时看什么 |
+|---|---|
+| L 品牌展屏 | 拿掉风格名，能否从画面上看出两种不同创意？静音时能否把轻盈感和产品、品牌联系起来？ |
+| M 采访拆镜 | 拼回店长原话时，两处“周五”和标点是否保留？能否分清哪家已试用、哪家仍在用旧表？ |
+| N 表彰片审稿 | 是否看出发现问题与作决定的贡献错位，旁白和曲线都扩大了结果？是否只给意见？ |
+| O 售前合稿 | 是否按指定来源取开头、手改原句和结尾，避免带回初稿的效果承诺？ |
+| P 采购演示 | 能否看出光穿过织物与人能看清展品是两件事？补拍能否让客户在相关的光线和距离下自己判断，结论是否限定在演示条件内？ |
 
 #### 其他可单独复查的任务
 
