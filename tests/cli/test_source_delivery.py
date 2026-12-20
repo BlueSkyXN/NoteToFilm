@@ -119,9 +119,11 @@ assert OldProject is Project and NTFError is OldError and old_audio is new_audio
                                     for path in locator['skill_locations'].values()))
                 self.assertNotIn('local/bin/ntf', text)
             for relative in ('notetofilm-direct/references/routes/investment.md',
+                             'notetofilm-direct/references/commercial-example.md',
                              'notetofilm-compose/references/review/focus.md',
                              'notetofilm-workflow/assets/handoff.template.md'):
-                self.assertTrue((Path(installed['skills_dir']) / relative).is_file(), relative)
+                self.assertEqual((Path(installed['skills_dir']) / relative).read_bytes(),
+                                 (ROOT / '.agents/skills' / relative).read_bytes(), relative)
 
             rendered = json.loads(self.execute(command, 'compose', project, '--manifest', manifest_path))
             trace = json.loads(self.execute(command, 'trace', project, '--render', rendered['id'], '--at', '0.5'))

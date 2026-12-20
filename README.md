@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.17.1**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.18.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -79,13 +79,15 @@ ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --exp
 
 | Skill | 负责的工作 |
 |---|---|
-| `notetofilm-workflow` | 阶段、依赖、局部修改和中断后继续 |
+| `notetofilm-workflow` | 阶段、依赖、多版衔接、局部修改和中断后继续 |
 | `notetofilm-prepare` | 材料、来源、原图和制作目标 |
-| `notetofilm-direct` | 叙事、制作路线、画风、正式旁白和分镜 |
+| `notetofilm-direct` | 视频创意、脚本与审稿、制作路线、画风、正式旁白和分镜 |
 | `notetofilm-image` | 生图、参考编辑、图片复用与采用 |
 | `notetofilm-video` | 视频片段提交、查询、下载与选片 |
 | `notetofilm-audio` | Edge TTS、读法、实际时长和字幕边界 |
 | `notetofilm-compose` | 动效、剪辑、文字与声音后期、成片检查和审阅 |
+
+只想讨论创意、写脚本、审稿或按定稿配画面时，可以直接用 `notetofilm-direct`，无需建项目。看[同一项产品功能的三种剪法](.agents/skills/notetofilm-direct/references/commercial-example.md)，比较展台循环屏、售前演示和上岗培训各自值得保留的画面。
 
 按任务进入需要的 Skill。让同一份材料做表彰片，先看观众能否认出贡献者。做培训片，先看能否照着做对。导演从[用途](.agents/skills/notetofilm-direct/references/purpose.md)选择[讲法与投入](.agents/skills/notetofilm-direct/references/design-map.md)，已有方案或局部修改直接从相应环节开始。详见[技能布局](docs/skill-layout.md)。
 

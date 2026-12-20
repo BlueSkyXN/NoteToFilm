@@ -31,6 +31,7 @@ NoteToFilm 自有内容以 GPL-3.0-or-later 发布，见 [LICENSE](LICENSE)。�
 
 | 来源 | 上游协议 | 参考的思路及本项目的用法 |
 |---|---|---|
+| [script-ali · 拆镜与改稿](https://github.com/terese1993-lang/script-ali/tree/d7e3654cddaff57bb307eedbf2036bd10ab7d383/references) | 该提交未标明许可 | 参考按原话拆镜、区分当时所知与事后信息、按段合稿的思路。导演与工作流指引及[产品演示案例](.agents/skills/notetofilm-direct/references/commercial-example.md)由本项目独立编写。 |
 | [OpenMotion · Motion.md 设计说明](https://github.com/nexu-io/openmotion/blob/19e492000238eaed6cc304156c5051e936369fc1/docs/motion-md.md) | Apache-2.0 | 把一段参考片看成一连串观看动作：观众先注意什么，什么时候发现变化，哪一声使结果落定。NoteToFilm 在[导演备稿](.agents/skills/notetofilm-direct/assets/design-brief.template.md)中用自己的材料重排这些时刻，再写入正式分镜。 |
 | [HyperFrames · 可按时间定位的动画](https://github.com/heygen-com/hyperframes/blob/765883195eb0a40c1062715879270e55f9074a67/README.md#how-it-works) | Apache-2.0 | 把镜头定位到同一时刻，就能复查一个动作的前后状态。NoteToFilm 的[因果草图](.agents/skills/notetofilm-direct/references/shot-studies.md)用项目自己的 Pillow 脚本逐帧绘制。实际制片沿用镜号、素材和合成时间表。 |
 | [garden-skills](https://github.com/ConardLi/garden-skills/tree/9578a34edf3c359da23d8a632b72790834961d11/skills) 的 web-video-presentation、web-design-engineer 等技能 | MIT | 口播与画面分工、信息逐步揭示、设计工作方法 |

@@ -1,4 +1,4 @@
 interface:
   display_name: "视频方案与分镜"
-  short_description: "讨论视频创意，按已有材料设计或调整叙事、画面、声音与分镜"
+  short_description: "把产品、品牌和业务材料做成视频方案，设计或修改脚本、画面与声音"
   default_prompt: "使用 $notetofilm-direct，根据这份材料设计视频方案，保留我指定的内容和风格。"
