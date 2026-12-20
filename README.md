@@ -73,9 +73,11 @@ ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --exp
 
 ## 使用七个 Skill
 
-在本仓库中，支持项目技能的客户端可从 `.agents/skills/` 发现入口。可以直接交给 Agent：
+支持项目技能的客户端可从本仓库的 `.agents/skills/` 发现入口。委托制作时可以直接给材料和用途。
 
-> 使用 notetofilm-workflow，把这些材料做成横版讲解视频。整理来源，设计正式分镜，优先复用已有素材，按需要制作图像、视频片段与旁白，最后输出 MP4 和审阅页。
+> 用 notetofilm-workflow 把这些材料做成给新同事看的横版讲解视频。只用本机已有资源。
+
+工作流 Skill 指导 Agent 选择讲法、制作并检查首版。已有明确规格、原稿、授权或预算时一起说明。只想先看分镜时，直接说“先给分镜，暂不制作”。
 
 | Skill | 负责的工作 |
 |---|---|
