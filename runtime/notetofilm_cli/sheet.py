@@ -65,21 +65,27 @@ def _windows(info, start, end, cuts, cut_padding, timeline):
 
 
 def _fixed_frames(source, window, fps, cell_width, quality, frames_dir):
-    span = window['end_seconds'] - window['start_seconds']
-    # Keep the first decoded frame of each sampling interval and label it with its own timestamp.
-    bucket = f'floor(t*{fps:g}+1e-6)'
-    select = f"select='isnan(prev_selected_t)+gte({bucket}-floor(prev_selected_t*{fps:g}+1e-6),1)'"
-    log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin',
-                             '-ss', f"{window['start_seconds']:.6f}", '-t', f'{span:.6f}', '-i', str(source),
-                             '-an', '-vf', f'{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
+    start, end = window['start_seconds'], window['end_seconds']
+
+    # 按窗口起点划分取样间隔，保留每格首帧在全片中的原始时间戳。
+    def bucket(stamp):
+        return f'floor(({stamp}-{start:.12f})*{fps:g}+1e-6)'
+
+    select = f"select='isnan(prev_selected_t)+gt({bucket('t')},{bucket('prev_selected_t')})'"
+    # 变帧率视频的首个新帧可能晚于起点。直接按全片时间截断，避免从该帧再算一遍窗口时长。
+    log = run_media_command(['ffmpeg', '-hide_banner', '-nostdin', '-copyts', '-start_at_zero',
+                             '-ss', f'{start:.6f}', '-i', str(source), '-an',
+                             '-vf', f'trim=end={end:.6f},{select},showinfo,scale={cell_width}:-2', '-fps_mode', 'vfr',
                              '-q:v', str(quality), str(frames_dir / 'f_%05d.jpg')], timeout=600).stderr
-    stamps = [float(v) for v in re.findall(r'Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)', log)]
+    # pts_time 是格式化的显示值。用整数 PTS 和时间基判定剪点两侧的镜号与字幕。
+    base = re.search(r'Parsed_showinfo.*?config in time_base:\s*(\d+)/(\d+)', log)
+    num, den = map(int, base.groups()) if base else (0, 0)
+    ticks = re.findall(r'Parsed_showinfo.*?\bpts:\s*(-?\d+)', log)
     files = sorted(frames_dir.glob('f_*.jpg'))
-    if not files or len(stamps) != len(files):
+    if not files or len(ticks) != len(files) or not num or not den:
         raise NTFError('sheet_no_frames', '该窗口没有解出可标注时间的画面；检查起止时间或源视频。',
-                       {'window': window, 'frames': len(files), 'timestamps': len(stamps)})
-    return [{'path': path, 'time_seconds': round(window['start_seconds'] + stamp, 3)}
-            for path, stamp in zip(files, stamps)]
+                       {'window': window, 'frames': len(files), 'timestamps': len(ticks)})
+    return [{'path': path, 'time_seconds': int(tick) * num / den} for path, tick in zip(files, ticks)]
 
 
 def contact_sheet(source, *, output, fps=None, start=None, end=None, timeline=None, cuts=False,

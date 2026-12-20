@@ -236,7 +236,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 ## 取样与局部复查 · sheet、inspect --changes
 
-`sheet` 输出 JPEG 联系表和 `sheet.json`，每格标注实际帧时间。传 `--timeline` 时同时标注镜头 ID，JSON 里列出对应字幕。每次选空目录。默认每秒取 2 帧，单次最多约 600 帧。`--cuts` 单独看剪点或转场前后 `--cut-padding` 秒。`--start`、`--end` 选片内时段，含起点、不含终点。`sheet` 和 `inspect --changes` 都需要 render 依赖中的 Pillow。
+`sheet` 输出 JPEG 联系表和 `sheet.json`。传 `--timeline` 时按帧的显示时间标注镜头 ID，JSON 里列出对应字幕。复查同一帧用 `sheets[].frames[].time_seconds` 的完整数值，图上的秒数只保留两位或三位小数。每次选空目录。默认每秒取 2 帧，单次最多约 600 帧。`--cuts` 单独看剪点或转场前后 `--cut-padding` 秒。`--start`、`--end` 选片内时段，含起点、不含终点。`sheet` 和 `inspect --changes` 都需要 render 依赖中的 Pillow。
 
 `inspect --changes` 在 `changes.items` 列出最多 100 组变化。每组有 `before_seconds`、`after_seconds`、镜头 ID、强变化像素占比、变化块占比和最多三个局部区域 `regions`。每个区域按 `[x, y, 宽, 高]` 给出 0–1 比例，可转成 `compare --crop` 的四个逗号分隔数。要定位同一帧，把 JSON 中完整的秒数传给 `compare --at`，图上的时间已取整到小数点后两位或三位。大面积变化只列前后帧。`--fps` 只调节 `--changes` 的取样率。`--start` 和 `--end` 同时限制 `--changes` 与 `--anomalies`，组合使用的 `--scan` 仍检查整片。变化提示不参与 `verification`。
 

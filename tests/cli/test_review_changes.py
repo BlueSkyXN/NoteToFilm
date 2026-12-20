@@ -290,6 +290,40 @@ class ReviewChanges(unittest.TestCase):
         self.assertEqual([(e['id'], e['time']) for e in result['events']], [('E1', .81)])
         self.assertEqual(result['events'][0]['frame_times'], [.8, .8, .8])
 
+    def test_scene_and_absolute_events_share_the_same_cut_window(self):
+        # 按镜累加比直接换算帧号略晚或略早，剪点首帧都只属于后一个窗口。
+        for first, second in [(2, 14), (1, 16)]:
+            index = first + second
+            cut = first / 24 + second / 24
+            clip = movie(self.root / f'cut-{index}.mp4', 'color=black:s=160x90:r=24:d=1',
+                         '-vf', f"drawbox=c=white:t=fill:enable='gte(n,{index})'")
+            timeline = self.json('cuts', {'duration_seconds': 1, 'scenes': [
+                {'id': 'a', 'start_seconds': 0, 'end_seconds': cut},
+                {'id': 'b', 'start_seconds': cut, 'end_seconds': 1}]})
+            events = self.json('points', {'events': [
+                {'time': cut - .000001}, {'time': cut}, {'time': index / 24},
+                {'time': {'scene': 'b', 'offset': 0}}]})
+            with self.subTest(index=index, window='full'):
+                full = contact_sheet(clip, output=self.root / f'full-{index}', timeline=timeline,
+                                     events=events, changes=True, fps=24)
+                for event in full['events'][1:]:
+                    self.assertEqual(event['frame_indices'], [index - 6, index, index + 6])
+                change, = full['changes']['items']
+                self.assertEqual(change['scene_ids'], ['a', 'b'])
+            with self.subTest(index=index, window='before'):
+                before = contact_sheet(clip, output=self.root / f'before-{index}', timeline=timeline,
+                                       events=events, changes=True, fps=24, end=cut)
+                self.assertEqual([e['id'] for e in before['events']], ['E1'])
+                self.assertEqual(frames(before)[-1]['frame_index'], index - 1)
+                self.assertEqual(before['changes']['items'], [])
+            with self.subTest(index=index, window='after'):
+                after = contact_sheet(clip, output=self.root / f'after-{index}', timeline=timeline,
+                                      events=events, start=cut)
+                self.assertEqual([e['id'] for e in after['events']], ['E2', 'E3', 'E4'])
+                self.assertEqual(frames(after)[0]['frame_index'], index)
+                for event in after['events']:
+                    self.assertEqual(event['frame_indices'][:2], [index, index])
+
     def test_first_frame_after_a_cut_has_only_the_new_scene_and_caption(self):
         split = .1 + .2
         rows = [{'id': 'old', 'start_seconds': 0, 'end_seconds': split},
@@ -315,6 +349,10 @@ class ReviewChanges(unittest.TestCase):
         alone = contact_sheet(clip, output=self.root / 'alone', adaptive=True, start=.61, end=1.17)
         self.assertEqual(alone['selected_frames'], 1)
         self.assertEqual(alone['changes']['items'], [])
+
+        # 固定取样从窗口内第一个新显示帧开始，不能把终点顺延到停帧结束之后。
+        fixed = contact_sheet(clip, output=self.root / 'fixed', start=.5, end=1.5, fps=10)
+        self.assertEqual([f['time_seconds'] for f in frames(fixed)], [1.2, 1.3, 1.4])
 
         timeline = self.json('vfr-timeline', {'duration_seconds': 1.7, 'scenes': [
             {'id': 'slow', 'start_seconds': .4, 'end_seconds': 1.7}]})

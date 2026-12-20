@@ -36,16 +36,9 @@ def _event_time(value, n, window, scenes):
     moment = Fraction(str(start)) + Fraction(str(offset))
     if moment >= Fraction(str(end)) or math.isclose(float(moment), end, rel_tol=1e-12):
         raise NTFError('sheet_events', f'第 {n} 个事件超出镜头 {scene}，请按本版镜内动作调整 offset，不含镜头终点。')
-    # 多次累加镜长时，恰好在帧边界的事件可能差几个浮点末位。对齐显示时间，不按平均帧率推算。
-    at = float(moment)
-    i = bisect_left(window.times, at)
-    for stamp in window.times[max(0, i - 1):i + 1]:
-        if math.isclose(at, stamp, rel_tol=1e-12):
-            at = stamp
-            break
-    if Fraction(str(at)) >= window.duration:
+    if moment >= window.duration:
         raise NTFError('sheet_events', f'第 {n} 个事件超出画面时长，请核对镜头 {scene} 和本版时间表。')
-    return at
+    return float(moment)
 
 
 def _read_events(path, window, scenes):
@@ -66,7 +59,7 @@ def _read_events(path, window, scenes):
                     and 0 <= crop[0] < 1 and 0 <= crop[1] < 1 and 0 < crop[2] <= 1 - crop[0] + 1e-9
                     and 0 < crop[3] <= 1 - crop[1] + 1e-9):
                 raise NTFError('sheet_events', f'第 {n} 个事件的 crop 须为画面内的 [x, y, 宽, 高]，按 0–1 比例。')
-        moment = Fraction(str(t))
+        moment = Fraction(str(window.align_time(t)))
         if not window.start <= moment < window.end:
             continue
         indices = [window.at(max(window.start, moment - Fraction(1, 4))), window.at(moment),

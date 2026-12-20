@@ -16,6 +16,8 @@
 
 用 `ntf sheet FILM --timeline TIMELINE --events work/review-events.json --output DIR`，每版配自己的成片、时间表和新输出目录。用返回的 `events[].time` 查该版 `trace --at`，用 `frame_times` 看实际取到的帧。邻帧可能在另一镜。若换过素材、裁过开头、调过速度或改过镜内动作，先按[剪入与变速](../timeline.md)重新确定镜内秒数。原片时间不能直接当作 `offset`。
 
+只查硬切后的第一帧时，用新镜头的 `offset: 0`。按镜头分段复查时，从时间表复制完整的起止秒数给 `--start` 和 `--end`，剪点上的事件归入后一段。转场重叠时，同一帧可以同时标注两镜。
+
 ## 从提示回到原片
 
 已知要核对一次接触动作时，可直接看相应区间。只知道“好像闪了一下”时，可用 `ntf inspect FILM --anomalies --start 12 --end 16` 在原片上按实际显示帧查找。查看 `anomalies.items` 的 `kind`、起止秒数和 `regions`。缩图可能看不清小字。剪到亮场、图形弹回或原声停顿都可能符合设计。

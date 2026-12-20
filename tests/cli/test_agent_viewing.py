@@ -70,6 +70,29 @@ class ContactSheetTests(unittest.TestCase):
         partial = contact_sheet(self.movie, output=self.root / 'split', fps=2, max_cells=4)
         self.assertEqual(len(partial['sheets']), 2)
 
+    def test_fractional_cut_keeps_first_picture_scene_and_caption_together(self):
+        clip = self.root / 'fractional.mp4'
+        ffmpeg('-f', 'lavfi', '-i', 'color=black:s=160x90:r=24:d=2.5',
+               '-vf', "drawbox=c=white:t=fill:enable='gte(n,41)'", '-c:v', 'libx264', str(clip))
+        cut = 41 / 24
+        rows = [{'id': 'old', 'start_seconds': 0, 'end_seconds': cut},
+                {'id': 'new', 'start_seconds': cut, 'end_seconds': 2.5}]
+        self.timeline.write_text(json.dumps({'duration_seconds': 2.5, 'scenes': rows,
+                                             'subtitles': [{**s, 'text': s['id']} for s in rows]}))
+        for name, options in [('full', {'fps': 24}), ('cuts', {'fps': 8, 'cuts': True}),
+                              ('partial', {'fps': 24, 'start': 1.103})]:
+            with self.subTest(name=name):
+                report = contact_sheet(clip, timeline=self.timeline, output=self.root / name,
+                                       max_cells=64, cell_width=160, **options)
+                sheet, = report['sheets']
+                frames = sheet['frames']
+                i = min(range(len(frames)), key=lambda i: abs(frames[i]['time_seconds'] - cut))
+                self.assertLess(self.cell_color(sheet['path'], i - 1, cell=(160, 90))[0], 20)
+                self.assertGreater(self.cell_color(sheet['path'], i, cell=(160, 90))[0], 230)
+                self.assertEqual([(f['scene_ids'], f['subtitle']) for f in frames[i - 1:i + 1]],
+                                 [(['old'], 'old'), (['new'], 'new')])
+                self.assertEqual(frames[i]['time_seconds'], cut)
+
     def test_rejected_requests_keep_existing_output(self):
         with self.assertRaises(NTFError) as error:
             contact_sheet(self.movie, output=self.root / 'x', cuts=True)
