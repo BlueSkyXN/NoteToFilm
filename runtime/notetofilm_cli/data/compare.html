@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动作对照 · NoteToFilm</title>
+<style>
+  :root { color-scheme:dark; --dim:#a7b1c2; --line:#313744; --mint:#81ead4; }
+  * { box-sizing:border-box }
+  body { margin:0; background:#101216; color:#f5f7fa; font:15px/1.5 system-ui,sans-serif }
+  main { width:min(1240px,94%); margin:clamp(20px,6vh,68px) auto }
+  header,figcaption,footer,.controls,.group,.scale { display:flex; align-items:center; gap:10px }
+  header,figcaption,footer,.controls,.scale { justify-content:space-between }
+  header { margin-bottom:22px }
+  h1 { margin:0; font-size:clamp(22px,3vw,30px); font-weight:650; letter-spacing:.04em }
+  small,footer,.scale,.stamp { color:var(--dim); font-size:13px }
+  small { letter-spacing:.08em }
+  output,.stamp,.scale { font:14px/1.5 ui-monospace,monospace; font-variant-numeric:tabular-nums }
+  output { color:var(--mint); font-size:clamp(20px,3vw,28px) }
+  section { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+  figure { min-width:0; margin:0; border:1px solid var(--line); border-radius:12px; background:#191c22; overflow:hidden }
+  figcaption { padding:12px 14px; flex-wrap:wrap }
+  .title { display:flex; gap:10px; align-items:center; min-width:0 }
+  .label { overflow-wrap:anywhere; font-weight:600 }
+  b { padding:2px 9px; border-radius:5px; background:#a5d3ff; color:#101216 }
+  figure+figure b { background:#ffcd91 }
+  canvas { display:block; width:100%; max-height:55vh; object-fit:contain; background:#08090b }
+  .transport { margin-top:18px; border-radius:12px; padding:18px 20px; background:#191c22; border:1px solid var(--line) }
+  .rail { position:relative; margin:4px 8px 0; height:32px; display:flex; align-items:center }
+  .rail:before { content:""; height:5px; width:100%; border-radius:3px; background:linear-gradient(to right,var(--mint) var(--played),#424958 var(--played)) }
+  .rail:after { content:""; position:absolute; left:var(--event); width:2px; height:26px; background:#f7f9fc; pointer-events:none }
+  input { position:absolute; left:-8px; margin:0; width:calc(100% + 16px); height:32px; background:none; appearance:none; cursor:pointer; z-index:1 }
+  input::-webkit-slider-thumb { appearance:none; border-radius:50%; width:16px; height:16px; background:var(--mint); box-shadow:0 0 0 3px #101216 }
+  input::-moz-range-thumb { width:16px; height:16px; border:none; background:var(--mint); border-radius:50% }
+  button,select { color:inherit; font:inherit; cursor:pointer; border-radius:7px; background:#262b35; border:1px solid #383e4a; padding:8px 13px }
+  button:enabled:hover,select:hover { border-color:var(--mint) }
+  button:disabled { opacity:.45; cursor:default }
+  button[aria-pressed=true],#play { color:#0f2823; background:var(--mint); border-color:transparent; font-weight:600 }
+  #play { min-width:6em }
+  .group { gap:6px; flex-wrap:wrap }
+  .controls { margin-top:18px; flex-wrap:wrap }
+  .scale { font-size:12px }
+  footer { margin:14px 2px; flex-wrap:wrap }
+  #status { color:var(--dim) }
+  @media (max-width:740px) {
+    section { grid-template-columns:1fr; gap:8px }
+    canvas { max-height:31vh }
+    figcaption { padding:7px 10px; gap:4px }
+    .stamp { font-size:12px }
+    .transport { padding:12px; margin-top:10px }
+    header { margin-bottom:10px }
+    button,select { padding:7px 10px; font-size:14px }
+    .keys { display:none }
+  }
+</style>
+<main>
+  <header><div><small>NoteToFilm</small><h1>动作对照</h1></div>
+    <div><small>相对事件</small><br><output id="clock"></output></div></header>
+  <p id="status" role="status">正在准备画面…</p>
+  <section aria-label="两版画面"></section>
+  <div class="transport" hidden>
+    <div class="rail"><input type="range" id="seek" aria-label="回放位置" step="any"></div>
+    <div class="scale"><span id="start"></span><span>白线为事件时刻</span><span id="end"></span></div>
+    <div class="controls">
+      <div class="group">
+        <button id="prev" aria-label="上一步">←</button>
+        <button id="play">循环播放</button>
+        <button id="next" aria-label="下一步">→</button>
+        <button id="home">回到事件</button>
+        <select id="rate" aria-label="速度"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+      </div>
+      <div class="group" id="sound" aria-label="选择试听音轨"></div>
+    </div>
+  </div>
+  <footer><span>原片帧号从 0 起算。任一侧换帧或到达事件时刻，前进一步。</span>
+    <span class="keys">空格 播放 / 暂停　 ← → 逐步查看　 0 回到事件</span></footer>
+</main>
+<script>
+const data = /*DATA*/;
+const $ = id => document.getElementById(id);
+const steps = data.steps, start = data.start_offset_seconds, end = data.end_offset_seconds;
+const duration = end - start, rail = document.querySelector('.rail');
+const signed = t => (t > 0 ? '+' : '') + t.toFixed(3) + ' s';
+const percent = t => (t - start) / duration * 100 + '%';
+let index = -1, position = 0, playing = false, animation, sound = null;
+
+function makeTrack(track, i) {
+  const media = data.media[i], tag = 'AB'[i];
+  const panel = document.createElement('figure');
+  panel.innerHTML = '<figcaption><div class="title"><b></b><span class="label"></span></div><span class="stamp"></span></figcaption><canvas></canvas>';
+  panel.querySelector('b').textContent = tag;
+  panel.querySelector('.label').textContent = track.label || '事件 ' + track.anchor_seconds.toFixed(3) + ' s';
+  document.querySelector('section').append(panel);
+  const images = media.images.map(payload => {
+    const img = new Image();
+    img.src = 'data:image/jpeg;base64,' + payload;
+    return img;
+  });
+  const audio = media.audio ? new Audio('data:audio/wav;base64,' + media.audio) : null;
+  if (audio) audio.loop = true;
+  return { images, audio, canvas:panel.querySelector('canvas'), stamp:panel.querySelector('.stamp') };
+}
+
+const tracks = data.inputs.map(makeTrack);
+function show(t) {
+  position = t;
+  $('seek').value = t;
+  rail.style.setProperty('--played', percent(t));
+  $('clock').value = signed(t);
+  // 拖动和播放按时间选画面。逐步查看则走两侧所有换帧时刻的并集。
+  let next = steps.length - 1;
+  while (next > 0 && steps[next].offset_seconds > t) next--;
+  if (next === index) return;
+  index = next;
+  tracks.forEach(({images, canvas, stamp}, i) => {
+    const frame = steps[index].frames[i], j = frame - data.inputs[i].first_frame;
+    const image = images[j];
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    stamp.textContent = '帧 ' + frame + ' · ' + data.inputs[i].frame_times[j].toFixed(3) + ' s';
+  });
+  $('prev').disabled = !index;
+  $('next').disabled = index === steps.length - 1;
+}
+
+function pause() {
+  playing = false;
+  cancelAnimationFrame(animation);
+  if (sound) sound.pause();
+  $('play').textContent = '循环播放';
+}
+function run() {
+  const speed = Number($('rate').value);
+  if (position >= end) show(start);
+  const origin = performance.now() - (position - start) * 1000 / speed;
+  playing = true;
+  $('play').textContent = '暂停';
+  if (sound) {
+    const current = sound;
+    current.playbackRate = speed;
+    current.currentTime = position - start;
+    current.play().catch(error => {
+      if (error.name === 'AbortError' || current !== sound) return;
+      pause();
+      $('status').textContent = '浏览器无法播放这条音轨，请切到静音或换用其他浏览器。';
+    });
+  }
+  function advance() {
+    const elapsed = sound ? sound.currentTime : (performance.now() - origin) * speed / 1000;
+    show(start + elapsed % duration);
+    animation = requestAnimationFrame(advance);
+  }
+  animation = requestAnimationFrame(advance);
+}
+function jump(i) {
+  pause();
+  show(steps[Math.min(steps.length - 1, Math.max(0, i))].offset_seconds);
+}
+function change(update) {
+  const resume = playing;
+  pause();
+  update();
+  if (resume) run();
+}
+function addSound(name, audio) {
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.setAttribute('aria-pressed', String(!audio));
+  button.onclick = () => change(() => {
+    sound = audio;
+    $('status').textContent = '';
+    for (const other of $('sound').children) other.setAttribute('aria-pressed', String(other === button));
+  });
+  $('sound').append(button);
+}
+async function init() {
+  await Promise.all(tracks.flatMap(track => track.images.map(img => img.decode())));
+  if (tracks.some(track => track.audio)) {
+    addSound('静音', null);
+    tracks.forEach(({audio}, i) => { if (audio) addSound('听 ' + 'AB'[i], audio); });
+  } else $('sound').textContent = '仅画面';
+  rail.style.setProperty('--event', percent(0));
+  $('start').textContent = signed(start);
+  $('end').textContent = signed(end);
+  $('seek').min = start;
+  $('seek').max = end;
+  $('seek').oninput = e => { pause(); show(Number(e.target.value)); };
+  $('prev').onclick = () => jump(index - 1);
+  $('next').onclick = () => jump(index + 1);
+  $('home').onclick = () => jump(data.anchor_step);
+  $('play').onclick = () => playing ? pause() : run();
+  $('rate').onchange = () => { if (playing) { pause(); run(); } };
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
+    if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
+    const action = {' ': 'play', ArrowLeft: 'prev', ArrowRight: 'next', '0': 'home'}[e.key];
+    if (action) { e.preventDefault(); $(action).click(); }
+  });
+  $('status').textContent = '';
+  document.querySelector('.transport').hidden = false;
+  show(0);
+}
+init().catch(() => { $('status').textContent = '无法读取回放画面，请重新导出较短的区间。'; });
+</script>
+</html>

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>从选中行跟到机身编号</title>
+<style>body{margin:0;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { start } from './locator.js';
+window.READY = false;
+await start({ guided: true });
+window.READY = true;
+</script>
+</html>

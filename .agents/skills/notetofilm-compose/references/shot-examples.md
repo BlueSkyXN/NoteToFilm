@@ -25,13 +25,32 @@ ntf web-render PROJECT --page animation/study/locator.html --scene locate
 
 **图表。** 3.2 秒先看还在增长的第二根柱，再看 3.4 秒的终值和之后的差距。把 `DATA` 换成两次抽检的通过率，标题、分母、单位和统计期一起核对。用两项工时比较时换成“分钟”，差值不再用百分点。缺测和真实的零分别试一次，做法见[计数器](code-recipes.md#9-计数器)。
 
-**定位。** 1.2 秒选中，2.8 秒点击，3.4 秒第一次亮灯，4.6 秒才开始推近铭牌。先把 `target` 改成 K16，检查位置、选中行和铭牌是否一起换了。再只移动 `click`，检查指针、按钮、指令和亮灯。两次操作分开试，便于判断改错了什么。换成打印任务时，保留任务号和出纸结果，按实际画面确定哪个操作触发了打印。
+**定位。** 1.2 秒选中，2.8 秒点击，3.4 秒第一次亮灯，4.6 秒才开始推近铭牌。在[动作时点](../assets/code-animation/locator.json)里先把 `target` 改成 K16，检查位置、选中行和铭牌是否一起换了。再只移动 `click`，检查指针、按钮、指令和亮灯。两次操作分开试，便于判断改错了什么。换成打印任务时，保留任务号和出纸结果，按实际画面确定哪个操作触发了打印。
 
 **抽屉。** 先看 1.1 秒推到哪里停，再看 2.6 秒的笔尖和背板。把 `showInside` 改成 `false`，推拉时点完全相同，还能猜出障碍物是什么吗？恢复剖面，改变 `length`，接触位置跟着变。讲插头受阻时也可保持外壳朝向，沿原位揭开遮挡。精确的接触位置需要原图或结构资料。
 
 **窗口。** 分别停在 2.2、3.8、7.5 秒。能认出谁示意、谁响应、哪两个人改变了去向吗？把 `open` 延后半秒，复查卷帘打开后旅客才走、两人都到达再切走。讲工单改派时也能用同一关系。需要看到新的承办人怎样接手，只有指派人的截图就还缺后半段。
 
 **信封。** 对照 2.6、5.9 秒两个切点的前后帧。保留邮戳、颜色、位置和大小，背景接管叙事。改 `route` 中间的折点只改变路线，改终点则要对齐门上的投信口。信落地后再看猫睁眼，过早切走会丢掉反应。把信换成批次标签，从实物切到流向图时也可用同一标记接住视线。
+
+## 比较视线引导和声音
+
+看[左右对照动图](../assets/shot-previews/locator-compare.gif)。左边是原版，右边的线从选中行起笔，灯亮后接到铭牌。推近结束才把“哪”换成“这”。试着在两边分别找灯，哪边更容易找对？线是否挡住了要读的字？
+
+沿用上面的 `animation/study/` 和原版 `web.locate`。[引导版](../assets/code-animation/locator-guide.html)与[配乐](../assets/code-animation/locator-score.py)读取同一份动作时点。[合成清单](../assets/code-animation/locator-mix.json)直接采用引导版画面，加入按键声和亮灯提示音。声音用于模拟演示。
+
+```bash
+ntf web-render PROJECT --page animation/study/locator-guide.html --scene guide
+ntf score PROJECT --file animation/study/locator-score.py --select locator.score
+ntf compose PROJECT --manifest PROJECT/animation/study/locator-mix.json
+```
+
+将下面的 A、B、C 分别换成两次 `web-render` 的 `path` 和 `compose` 的 `video_path`，相对路径前加项目目录。先比原版和引导版，再固定引导版画面，切换静音和配乐。打开每个目录里的 `index.html`。改过时点后按各自的首次亮灯时间[重新对齐](review/rhythm.md)。
+
+```bash
+ntf compare A.mp4@3.4 B.mp4@3.4 --window 1.2 3.2 --label 原版 --label 编号引导 --output review/guide
+ntf compare B.mp4@3.4 C.mp4@3.4 --window 1.2 3.2 --with-audio --output review/sound
+```
 
 ## 将定位示例中的机柜换成视频
 

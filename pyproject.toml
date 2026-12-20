@@ -32,7 +32,7 @@ where = ["runtime"]
 include = ["notetofilm_cli*", "notetofilm_local"]
 
 [tool.setuptools.package-data]
-notetofilm_cli = ["data/*.json", "data/*.md", "data/*.js", "vendor/*.py", "schemas/*.json"]
+notetofilm_cli = ["data/*.json", "data/*.md", "data/*.js", "data/*.html", "vendor/*.py", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/cli"]

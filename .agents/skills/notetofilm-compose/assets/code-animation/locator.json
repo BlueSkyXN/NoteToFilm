@@ -1,0 +1,8 @@
+{
+  "target": "K17",
+  "select": 1.2,
+  "click": 2.8,
+  "response": 0.6,
+  "hold": 1.2,
+  "tail": 3.4
+}

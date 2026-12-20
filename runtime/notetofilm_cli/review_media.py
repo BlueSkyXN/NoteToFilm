@@ -65,7 +65,7 @@ def _verify_frames(window, path, info):
             'last_frame': window.last, 'frame_count': len(actual), 'max_drift_seconds': drift}
 
 
-def _publish(media, target, report, data):
+def publish_review(media, target, report, data):
     staged = media.parent / 'mapping.json'
     staged.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     # 同卷创建新目录项，另一进程刚写入同名目标时保留对方的文件。
@@ -156,5 +156,5 @@ def export_media(source, output, *, start=None, end=None, width=None, proxy=Fals
             result['audio_gap_policy'] = 'pad_silence'
             if not result['audio_duration_seconds'] or abs(result['audio_duration_seconds'] - duration) > .002:
                 raise NTFError('review_timing', '导出声音与截取区间的时长不符，请核对所选音轨。')
-        _publish(staged, output, report, result)
+        publish_review(staged, output, report, result)
     return result

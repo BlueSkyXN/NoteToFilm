@@ -61,7 +61,9 @@ PYTHONPATH=runtime:tests/cli .venv/bin/python -m unittest test_company_protocols
 
 安装 `web` 和 `render` 并准备好浏览器后，运行 `.venv/bin/python tests/cli/check_canvas_text.py`，验证同一画布复制、离屏画布裁切和缩小文字的检查结果。此项会启动真实浏览器，独立于 `check_cli.py`。
 
-改[可编辑镜头](../.agents/skills/notetofilm-compose/references/shot-examples.md)时另跑 `.venv/bin/python tests/cli/check_shot_examples.py`。它从浏览器画面测量柱长，对照当帧读数、竖屏换稿、定位灯起亮帧与两个信封剪点。手动预览其他镜头时，在下面的 `web-render` 命令里把 `animation/s01` 换成对应页面，例如 `animation/s01/letter.html`，同时换用该段的镜号和时点。更新动图可从渲染的原片生成，输出到新文件，看过再替换对应的预览。
+改[可编辑镜头](../.agents/skills/notetofilm-compose/references/shot-examples.md)时另跑 `.venv/bin/python tests/cli/check_shot_examples.py`。它从浏览器画面测量柱长，对照当帧读数、竖屏换稿、定位灯起亮帧、改编号后的引导线与两个信封剪点。手动预览其他镜头时，在下面的 `web-render` 命令里把 `animation/s01` 换成对应页面，例如 `animation/s01/letter.html`，同时换用该段的镜号和时点。更新动图可从渲染的原片生成，输出到新文件，看过再替换对应的预览。
+
+改同步回放页后，按[机柜定位示例](../.agents/skills/notetofilm-compose/references/shot-examples.md#比较视线引导和声音)导出两份对照。直接打开页面，检查两版第一次亮灯都在相对零点，退一步时灯还暗着。切换声音和播放速度，再回到事件。另把一版剪掉 0.6 秒片头，将它的事件改为 2.8 秒，复查两边是否仍对齐。
 
 ```bash
 ffmpeg -n -i INPUT.mp4 -filter_complex "fps=10,scale=480:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 PREVIEW.gif

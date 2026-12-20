@@ -1,11 +1,13 @@
 // 虚构演示。两路共用点击时刻。使用实拍时，亮灯和编号以素材内部的真实状态为准。
-import { ctx, stage, box, disk, text, font, fitLines } from './kit.js';
+import { ctx, stage, box, disk, text, font, fitLines, faded, measure } from './kit.js';
 import { seg, ease, lerp, loadFonts } from './motion.js';
 import { clipLibrary } from './clips.js';
 
 const devices = ['K15', 'K16', 'K17', 'K18', 'K19'];
-const target = 'K17';
-const select = 1.2, click = 2.8, light = click + .6, focus = light + 1.2;
+const cues = await (await fetch(new URL('./locator.json', import.meta.url))).json();
+const { target, select, click } = cues;
+// 3.2 + 0.6 会略大于 3.8，让按帧判断的亮灯迟一帧。
+const light = Number((click + cues.response).toFixed(9)), focus = light + cues.hold;
 const row = devices.indexOf(target);
 const faceY = i => 116 + 122 * i;
 const ink = '#112533', blue = '#035BCC', chalk = '#EFF4F6';
@@ -59,10 +61,25 @@ function cabinet(t) {
   devices.forEach((_, i) => rackFace(i, i === row && on));
 }
 
-function panel(t, title, time) {
+// 推近完成后把问句变成回答。共用的字和编号始终画在原来的位置。
+function heading(t, title, guided) {
+  const style = { color: ink, weight: 700 }, size = title.size;
+  if (!guided) return text(title.lines[0], 64, 160, size, style);
+  const fixed = '一台是 ' + target, x = 64 + measure('哪', size, 700);
+  text(fixed, x, 160, size, style);
+  const k = seg(t, focus + 1.1, focus + 1.42);
+  const change = k < .5 ? k * 2 : (k - 1) * 2;
+  const y = 160 - 15 * change;
+  faded(1 - Math.abs(change), () => {
+    text(k < .5 ? '哪' : '这', 64, y, size, { ...style, color: k < .5 ? ink : blue });
+    text(k < .5 ? '？' : '。', x + measure(fixed, size, 700), y, size, style);
+  });
+}
+
+function panel(t, title, time, guided) {
   ctx.fillStyle = chalk; ctx.fillRect(0, 0, 640, 720);
   text('设备定位  /  模拟演示', 66, 78, 24, { color: '#455D6E' });
-  title.lines.forEach((s, i) => text(s, 64, 160 + i * title.size, title.size, { color: ink, weight: 700 }));
+  heading(t, title, guided);
   const chosen = time >= select;
   const pressed = time >= click && time < click + .15;
   const y = faceY(row);
@@ -89,12 +106,37 @@ function panel(t, title, time) {
   ctx.fillStyle = ink; ctx.fill(); ctx.restore();
 }
 
-export async function start({ rack = null, rackOnly = false } = {}) {
+// 从选中行的编号下方起笔。先等灯亮，再把线接到同一高度的铭牌下方。
+function guide(t, time) {
+  if (time < click || time >= focus) return;
+  const y = faceY(row), lit = time >= light;
+  const fade = 1 - move(t, focus - .38, focus);
+  // 两侧用二次加速、减速，按路程分配时间，交接处的速度相同。
+  const from = 141, seam = 620, to = 640 + 133 + 90;
+  const arrive = light + cues.response * (to - seam) / (seam - from);
+  const tip = lit ? lerp(seam, to, ease.outQuad(seg(t, light, arrive)))
+                  : lerp(from, seam, ease.inQuad(seg(t, click, light)));
+  faded(fade, () => {
+    if (lit) {
+      const shade = move(t, light, light + .2);
+      for (const [top, bottom] of [[0, y - 60], [y + 60, 720]]) {
+        box(640, top, 640, bottom - top, 0, { fill: '#061224', alpha: .63 * shade });
+      }
+    }
+    const color = ctx.createLinearGradient(560, 0, 700, 0);
+    color.addColorStop(0, blue); color.addColorStop(1, '#79EFFF');
+    box(from, y + 27, tip - from, 6, 3, { fill: color });
+    disk(tip, y + 30, 8, color);
+  });
+}
+
+export async function start({ rack = null, rackOnly = false, guided = false } = {}) {
   if (row < 1 || row > 3) throw new Error('请选择列表里可见的中间三台设备之一。');
+  const showGuide = guided && !rackOnly && !rack;
   await loadFonts([font(48, 700), font(30, 700, 'mono'), font(24)]);
   const title = fitLines(`哪一台是 ${target}？`, 510, { size: 50, weight: 700, rows: 1 });
   const media = rack && clipLibrary({ rack });
-  window.DUR = focus + 3.4;
+  window.DUR = focus + cues.tail;
   if (rack && (!Number.isInteger(rack.frames) || !Number.isFinite(rack.fps) || rack.fps <= 0 ||
       rack.frames < Math.ceil(window.DUR * rack.fps - 1e-8))) {
     throw new Error('请核对机柜原片的帧数和帧率，保留完整的亮灯与核对过程。');
@@ -105,7 +147,7 @@ export async function start({ rack = null, rackOnly = false } = {}) {
     const image = media && await media.frame('rack', time);
     stage(ink, rackOnly ? 640 : 1280);
     ctx.save();
-    if (!rackOnly) { panel(t, title, time); ctx.translate(640, 0); }
+    if (!rackOnly) { panel(t, title, time, showGuide); ctx.translate(640, 0); }
     ctx.beginPath(); ctx.rect(0, 0, 640, 720); ctx.clip();
     const push = rackOnly ? 0 : move(t, focus, 1);
     // 保留定位灯和铭牌，放大的仍是这一帧里的同一台。
@@ -114,6 +156,7 @@ export async function start({ rack = null, rackOnly = false } = {}) {
     if (image) ctx.drawImage(image, 0, 0, 640, 720);
     else cabinet(time);
     ctx.restore();
+    if (showGuide) guide(t, time);
   };
   await window.render(0);
 }

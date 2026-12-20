@@ -1,6 +1,7 @@
 """真实浏览器检查镜头范例。和 check_canvas_text.py 一样单独运行。"""
 
 from io import BytesIO
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -84,6 +85,36 @@ class ShotExamples(unittest.TestCase):
             self.assert_same_picture(before.crop(region), lit.crop(region))
         frame(6.3)
         self.assert_same_picture(before, frame(3.36))
+
+    def test_locator_guide_waits_for_light_and_keeps_the_number_in_place(self):
+        session, page = self.page('locator-guide.html')
+
+        def frame(t):
+            return Image.open(BytesIO(session.frame(page, t))).convert('RGB')
+
+        before = frame(3.36)
+        # 灯和引导线要等到模拟反馈。只比这两处，避开机柜螺丝的抗锯齿边缘。
+        click = frame(2.8)
+        for region in [(640, 384, 872, 393), (904, 349, 926, 371)]:
+            self.assert_same_picture(before.crop(region), click.crop(region))
+        self.assertEqual(frame(3.4).getpixel((915, 360)), (221, 255, 255))
+        self.assertEqual(frame(3.75).getpixel((845, 390)), (121, 239, 255))
+        question, answer = frame(5.6), frame(6.3)
+        self.assert_same_picture(question.crop((118, 100, 355, 180)), answer.crop((118, 100, 355, 180)))
+        self.assertIsNotNone(ImageChops.difference(question, answer).crop((64, 100, 116, 180)).getbbox())
+        self.assert_same_picture(before, frame(3.36))
+
+        # 只替换示例数据。两路仍要指向同一行，引导线和灯跟着新的点击时间走。
+        cues = json.loads((STARTER / 'locator.json').read_text())
+        page.route('**/locator.json', lambda route: route.fulfill(json=dict(cues, target='K16', click=3.2)))
+        page.reload()
+        page.wait_for_function('window.READY === true')
+        self.assertEqual(frame(113 / 30).getpixel((915, 238)), (82, 101, 120))
+        self.assertEqual(frame(114 / 30).getpixel((915, 238)), (221, 255, 255))
+        changed = frame(4.2)
+        self.assertEqual(changed.getpixel((915, 238)), (221, 255, 255))
+        self.assertEqual(changed.getpixel((845, 268)), (121, 239, 255))
+        self.assertNotEqual(changed.getpixel((845, 390)), (121, 239, 255))
 
     def test_letter_holds_across_both_cuts(self):
         session, page = self.page('letter.html')

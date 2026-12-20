@@ -279,16 +279,19 @@ def parser():
     sheet.add_argument('--columns', type=int, default=4)
     sheet.add_argument('--max-cells', type=int, default=24)
     sheet.add_argument('--jpeg-quality', type=int, default=80)
-    compare = commands.add_parser('compare', help='把多个图片或视频的画面并排、叠合或局部放大，用于挑候选、比方向、核对剪点和查小字')
-    compare.add_argument('inputs', nargs='+', help='图片或视频；视频可写 FILE@秒数 只取这一帧')
+    compare = commands.add_parser('compare', help='并排看图、叠合剪点两侧的画面，或按同一动作同步回放两版视频')
+    compare.add_argument('inputs', nargs='+', help='图片或视频。FILE@秒数 指定取帧时刻，回放时指定各自的事件时刻')
     compare.add_argument('--output', required=True)
     compare.add_argument('--at', type=float, action='append', help='视频内的显示时刻，可重复；每个视频一行，图上标注实际帧时间')
     compare.add_argument('--overlay', action='store_true', help='把各输入的一帧等权叠合，核对位置是否对齐')
     compare.add_argument('--crop', help='x,y,宽,高（0–1 比例），所有画面裁同一区域放大')
-    compare.add_argument('--label', action='append', help='每个输入的标签，按顺序；中文标签需同时给 --font-file')
+    compare.add_argument('--window', nargs=2, type=float, metavar=('BEFORE', 'AFTER'),
+                         help='两个视频各写 @秒数，指定事件前、后各看多少秒，导出同步回放页')
+    compare.add_argument('--with-audio', action='store_true', help='在回放页中加入各自的第一条音轨，按需切换试听')
+    compare.add_argument('--label', action='append', help='每个输入的标签，按顺序。静帧图的中文标签需同时给 --font-file')
     compare.add_argument('--font-file')
-    compare.add_argument('--cell-width', type=int, default=320)
-    compare.add_argument('--columns', type=int, default=4)
+    compare.add_argument('--cell-width', type=int, help='静帧格宽（默认 320）或回放画面长边上限（默认 480）')
+    compare.add_argument('--columns', type=int)
     preview = commands.add_parser("preview", help="Export a standalone review page with compressed frames and optional final video")
     preview.add_argument("project")
     preview.add_argument("--output")
@@ -387,9 +390,19 @@ def dispatch(args):
                              timeline=args.timeline, holds=args.holds, drops=args.drops, beat_seconds=args.beat_seconds,
                              low_motion_seconds=args.low_motion_seconds, low_motion_level=args.low_motion_level)
     if args.command == 'compare':
+        if args.window is not None:
+            from .compare_playback import compare_playback
+            if args.at or args.overlay or args.columns is not None or args.font_file is not None:
+                raise NTFError('compare_parameters', '回放时去掉 --at、--overlay、--columns 和 --font-file。')
+            return compare_playback(args.inputs, output=args.output, before=args.window[0], after=args.window[1],
+                                    with_audio=args.with_audio, crop=args.crop, labels=args.label,
+                                    max_side=480 if args.cell_width is None else args.cell_width)
+        if args.with_audio:
+            raise NTFError('compare_parameters', '试听需要用 --window 指定回放区间。')
         from .compare import compare_board
         return compare_board(args.inputs, output=args.output, at=args.at, overlay=args.overlay, crop=args.crop,
-                             labels=args.label, cell_width=args.cell_width, columns=args.columns, font_file=args.font_file)
+                             labels=args.label, cell_width=320 if args.cell_width is None else args.cell_width,
+                             columns=4 if args.columns is None else args.columns, font_file=args.font_file)
     if args.command == 'sheet':
         from .sheet import contact_sheet
         if args.cuts and (args.start is not None or args.end is not None):
