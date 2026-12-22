@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 import time
 import uuid
@@ -302,11 +303,15 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
     return outcome
 
 
+def validate_wait_seconds(wait_seconds):
+    if not math.isfinite(wait_seconds) or wait_seconds < 0:
+        raise NTFError("wait_seconds", "请用有限的非负秒数指定等待时间。")
+
+
 def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force=False, *,
         kind=None, scene_ids=None, poll_only=False, submit_only=False,
         max_new_actions=None, stop_on_error=False, reuse_from=None, keep_intermediates=False):
-    if wait_seconds < 0:
-        raise NTFError("wait_seconds", "Wait budget must be nonnegative.")
+    validate_wait_seconds(wait_seconds)
     if force and not action_id:
         raise NTFError("force_scope", "Use --action with --force to identify the exact work to regenerate.")
     if poll_only and (submit_only or retry or force):

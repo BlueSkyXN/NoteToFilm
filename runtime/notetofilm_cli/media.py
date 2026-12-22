@@ -21,6 +21,7 @@ def run_media_command(args, *, cwd=None, timeout=300, text=True):
         result = subprocess.run(
             [str(item) for item in args], cwd=cwd, capture_output=True,
             text=text, timeout=timeout, check=False,
+            **({"encoding": "utf-8", "errors": "replace"} if text else {}),
         )
     except subprocess.TimeoutExpired as exc:
         raise NTFError("media_command_timeout", "Local media processing exceeded its time limit.") from exc

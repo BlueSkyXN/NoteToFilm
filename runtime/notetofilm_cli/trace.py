@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .errors import NTFError
 from .io import read_json
@@ -32,7 +32,10 @@ def _input_file(project, name, recorded):
     result = _file(project, name)
     parts = Path(result["path"]).parts
     # 工程搬家后时间表可能保留旧绝对路径，只核对路径末尾，实际文件以快照为准。
-    if not parts or not isinstance(recorded, str) or Path(recorded).parts[-len(parts):] != parts:
+    recorded_parts = Path(recorded).parts if isinstance(recorded, str) else ()
+    if isinstance(recorded, str) and PureWindowsPath(recorded).is_absolute():
+        recorded_parts = PureWindowsPath(recorded).parts
+    if not parts or recorded_parts[-len(parts):] != parts:
         raise NTFError("trace_mismatch", "输入快照和时间表引用了不同文件，请核对合成版本。")
     return result
 

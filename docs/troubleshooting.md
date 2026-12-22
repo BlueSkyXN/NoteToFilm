@@ -62,7 +62,9 @@
 | `submission_unknown` | 提交后没拿到任务 ID，无法确认网关是否受理 | 不要直接重发。先在网关记录或用量中核对；确认没有受理后再用 `ntf run --retry` |
 | `action_busy` | 另一个本地进程正在处理这个动作 | 等它结束，用 `ntf status` 查看 |
 | `already_complete` | 动作已经完成 | 需要新版本时加 `--force`，会产生新费用 |
-| `action_exists` | `generate` 的 `action_id` 已存在 | 用 `ntf run --action ID` 继续；有意重做时加 `--force` |
+| `action_exists` | 动作 ID 已占用，或无法确认历史尝试均未发出 | 先查原动作，已有远端任务用 `ntf run PROJECT --action ID --poll-only` 继续。新增动作换 ID |
+| `wait_seconds` | 等待时间无效 | 用有限的非负秒数设置 `--wait-seconds`，不等待时填 0 |
+| `plan_restore_failed` | 写入动作状态失败，原工作流也未能恢复 | 暂停执行。若有 `details.backup`，用工程内该备份核对 `workflow.json`，再对照 `state.json` 检查动作和尝试 |
 | `no_resumable_task` | `--poll-only` 时没有可续查的任务 | 去掉 `--poll-only` 正常执行 |
 | `plan_missing` | 分镜已保存，还没有生成计划 | 先 `ntf plan PROJECT`，再 `run` |
 | `stale_plan` | 项目设置改了，计划已过期 | 重新 `ntf plan`；已提交的远端任务用 `--poll-only` 取回 |
@@ -93,7 +95,8 @@
 | `missing_snapshot` | 该版缺少输入快照 | 保留时间表，按需从备份恢复同一版的 `inputs.json` |
 | `empty_selection` | 采用时没有指定素材 | 用 `ntf select` 指定实际存在的素材 |
 | `selection_index` | `generate` 的 `select_index` 超出本次返回的候选数 | 改成有效序号，或之后用 `ntf select` 采用 |
-| `output_exists`、`output_input_collision` | 输出目录已存在，或会覆盖源文件 | 换一个新的输出目录 |
+| `output_exists`、`output_input_collision` | 输出已存在、会覆盖制作输入或无法核实旧目录 | 换一个新的输出目录。抽帧时可从 `details.references` 和 `details.unreadable_records` 查找引用或无法核对的记录 |
+| `frames_restore_failed` | 抽帧目录替换和回退均失败 | 从 `details.backup` 核对并取回原帧，保留目标位置后来写入的文件 |
 
 清理预览没有预期的文件时，先查 `protected`、`blocked_renders` 和 `unreadable_records`。新版本成功登记后通常已自动移除临时文件。`referenced` 表示仍有引用，`modified` 表示文件比完成时的时间表更新，`linked` 表示有硬链接。遇到 `render_modified` 先用 `ntf check PROJECT --portable` 核对历史版本。若 `cleanup.issues` 非空，确认成片可用后可重新运行 `ntf clean PROJECT --render ID` 预览。
 
@@ -120,7 +123,8 @@
 | `web_page_not_ready` | 页面没有提供 `window.render(t)`，或 `window.READY` 一直不为 true | 按 compose Skill 的代码动画骨架补齐约定 |
 | `web_page_error` | 页面脚本报错或资源加载失败 | 修正脚本；字体和图片放在页面目录内 |
 | `web_render_parameters` | 参数越界 | `--dpr` 1–3，`--subframes` 1–8，`--shutter` (0, 1]，`--grain` 0–40 |
-| `web_render_mismatch` | 导出视频与计划时长不符 | 检查 `window.DUR` 或 `--duration` |
+| `web_patch_base` | 局部重渲的页面、画幅、帧率、时长或渲染参数与已采用的版本不一致 | 核对采用位和 `details`，沿用原设置，或去掉 `--range` 重新渲染整片 |
+| `web_render_mismatch` | 导出视频与计划的画幅、帧率、时长或音轨不符 | 检查项目输出设置、`window.DUR` 和命令行指定的参数 |
 | 预览返回 `deterministic: false` | 画面不只由时间决定 | 按 `nondeterministic` 列出的时刻，查跨帧状态、随机数、实时时钟或晚到的资源 |
 
 ## 代码合成配乐

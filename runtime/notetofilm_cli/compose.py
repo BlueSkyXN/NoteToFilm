@@ -158,7 +158,7 @@ def _plan_scene(root, raw, settings, start, cache):
         raise NTFError("audio_missing", f"Scene {scene_id}: {policy} requires a narration audio file.")
     explicit = raw.get("duration_seconds")
     explicit = _value(explicit, "scene.duration_seconds", positive=True) if explicit is not None else None
-    tail = _value(raw.get("tail_seconds", 0), "tail_seconds")
+    tail = _value(raw["tail_seconds"], "tail_seconds") if raw.get("tail_seconds") is not None else 0
     if explicit is not None and explicit + 1e-6 < audio_end:
         raise NTFError("narration_would_be_truncated", f"Scene {scene_id}: duration is shorter than the actual narration.",
                        {"minimum_duration_seconds": audio_end, "requested_duration_seconds": explicit})

@@ -6,10 +6,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from notetofilm_cli.errors import NTFError
 from notetofilm_cli.frames import extract_frames
+from notetofilm_cli.io import atomic_json
 from notetofilm_cli.project import init_project
+from notetofilm_cli.project_check import check_project
+from notetofilm_cli.runner import compose_project
 from notetofilm_cli.timing import export_timing_js
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +43,8 @@ class HybridKitTests(unittest.TestCase):
         self.assertTrue((folder / '000.jpg').is_file())
         self.assertTrue((folder / '023.jpg').is_file())
         from PIL import Image
-        self.assertEqual(Image.open(folder / '000.jpg').size, (160, 90))
+        with Image.open(folder / '000.jpg') as first:
+            self.assertEqual(first.size, (160, 90))
         with self.assertRaises(NTFError) as error:   # 已有帧的目录不悄悄覆盖
             extract_frames(self.project, select='s01.video', output='animation/film/media/s01')
         self.assertEqual(error.exception.code, 'output_exists')
@@ -47,6 +52,148 @@ class HybridKitTests(unittest.TestCase):
                                width=160, height=90, force=True)
         self.assertEqual(again['frames'], 12)
         self.assertEqual(len(list(folder.glob('*.jpg'))), 12)
+
+    def test_force_never_removes_sources_or_unowned_directories(self):
+        root = self.project.root
+        folder = root / 'animation/film'
+        folder.mkdir(parents=True)
+        (folder / 'index.html').write_bytes(b'page')
+        (root / 'photos').mkdir()
+        (root / 'photos/000.jpg').write_bytes(b'photo')
+        src = root / 'assets/videos/source.mp4'
+        src.write_bytes(b'video')
+        self.project.register_file(src, selection_slot='clip', metadata={'kind': 'video'})
+        paths = ['.', 'assets', 'assets/videos', 'assets/images', 'sources', 'renders/r_123', 'work/a',
+                 'cache/segments', 'views', 'project.json', 'photos', 'animation/film', 'animation/film/..']
+        with patch('notetofilm_cli.frames.run_media_command') as command:
+            for output in paths:
+                with self.subTest(output=output), self.assertRaises(NTFError) as error:
+                    extract_frames(self.project, select='clip', output=output, force=True)
+                self.assertIn(error.exception.code, ('output_exists', 'output_input_collision'))
+            with self.assertRaises(NTFError) as error:
+                extract_frames(self.project, select='clip', output='new', width=0)
+            self.assertEqual(error.exception.code, 'frames_parameters')
+            command.assert_not_called()
+        self.assertEqual((folder / 'index.html').read_bytes(), b'page')
+        self.assertEqual((root / 'photos/000.jpg').read_bytes(), b'photo')
+        self.assertEqual(src.read_bytes(), b'video')
+
+    def test_force_keeps_old_frames_on_failure_or_concurrent_edits(self):
+        src = self.project.root / 'assets/videos/source.mp4'
+        src.write_bytes(b'video')
+        self.project.register_file(src, selection_slot='clip', metadata={'kind': 'video'})
+        folder = self.project.root / 'animation/media/clip'
+        folder.mkdir(parents=True)
+        frame = folder / '000.jpg'
+
+        def render(args, **kwargs):
+            (Path(args[-1]).parent / '000.jpg').write_bytes(b'frame')
+
+        def replace():
+            extract_frames(self.project, select='clip', output='animation/media/clip', force=True)
+
+        with patch('notetofilm_cli.frames.probe', return_value={}), \
+                patch('notetofilm_cli.frames.run_media_command', side_effect=render) as command:
+            replace()
+            original = {f.name: f.read_bytes() for f in folder.iterdir()}
+            for failure in (NTFError('media_command_failed', 'failed'), None):
+                command.side_effect = failure
+                with self.assertRaises(NTFError):
+                    replace()
+                self.assertEqual({f.name: f.read_bytes() for f in folder.iterdir()}, original)
+
+            rename = Path.rename
+
+            def fail_move(path, target):
+                if path.name == 'frames' and target == folder:
+                    raise OSError('publish failed')
+                return rename(path, target)
+
+            command.side_effect = render
+            with patch.object(Path, 'rename', fail_move), self.assertRaises(OSError):
+                replace()
+            self.assertEqual({f.name: f.read_bytes() for f in folder.iterdir()}, original)
+            self.assertEqual(list(folder.parent.iterdir()), [folder])
+
+            def edit_during_render(args, **kwargs):
+                render(args)
+                (folder / 'notes.txt').write_bytes(b'keep')
+
+            command.side_effect = edit_during_render
+            with self.assertRaises(NTFError):
+                replace()
+            self.assertEqual((folder / 'notes.txt').read_bytes(), b'keep')
+            (folder / 'notes.txt').unlink()
+            frame.write_bytes(b'manual edit')
+            with self.assertRaises(NTFError):
+                replace()
+            self.assertEqual(frame.read_bytes(), b'manual edit')
+
+    def frame_folder(self):
+        clip = self.root / 'clip.mp4'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=10:d=1', '-c:v', 'libx264', str(clip))
+        self.project.import_asset(clip, selection_slot='clip')
+        options = dict(select='clip', output='animation/film/media/s01', width=96, height=64)
+        extract_frames(self.project, fps=10, **options)
+        return self.project.path(options['output']), options
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_force_rechecks_actual_backup_before_removing_anything(self):
+        folder, options = self.frame_folder()
+        original = (folder / '009.jpg').read_bytes()
+        rename = Path.rename
+
+        def late_change(path, target):
+            if path == folder:
+                (folder / 'notes.txt').write_bytes(b'keep')
+            return rename(path, target)
+
+        with patch.object(Path, 'rename', late_change), self.assertRaises(NTFError):
+            extract_frames(self.project, fps=5, force=True, **options)
+        self.assertEqual((folder / 'notes.txt').read_bytes(), b'keep')
+        self.assertEqual((folder / '009.jpg').read_bytes(), original)
+        self.assertEqual(list(folder.parent.iterdir()), [folder])
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_force_protects_explicit_and_historical_frame_inputs(self):
+        folder, options = self.frame_folder()
+        scene = {'id': 'intro', 'audio_policy': 'silent', 'duration_seconds': .6,
+                 'visuals': [{'path': options['output'] + '/009.jpg'}]}
+        manifest = {'output': {'width': 96, 'height': 64, 'fps': 10}, 'scenes': [scene]}
+        edit = self.project.root / 'edit/main.json'
+        atomic_json(edit, manifest)
+        with self.assertRaises(NTFError) as error:
+            extract_frames(self.project, fps=5, force=True, **options)
+        self.assertEqual(error.exception.code, 'output_input_collision')
+        edit.unlink()
+        compose_project(self.project, manifest)
+        self.assertTrue(check_project(self.project.root, portable=True)['verification']['passed'])
+        with self.assertRaises(NTFError) as error:
+            extract_frames(self.project, fps=5, force=True, **options)
+        self.assertEqual(error.exception.code, 'output_input_collision')
+        self.assertTrue((folder / '009.jpg').exists())
+        self.assertTrue(check_project(self.project.root, portable=True)['verification']['passed'])
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_force_cleanup_failure_reports_retained_files_after_success(self):
+        folder, options = self.frame_folder()
+        unlink = Path.unlink
+
+        def cleanup_error(path, *args, **kwargs):
+            if path.parent.name == 'contents' and path.name == '000.jpg':
+                (path.parent / 'late.txt').write_bytes(b'keep')
+                raise PermissionError('busy')
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', cleanup_error):
+            result = extract_frames(self.project, fps=5, force=True, **options)
+        self.assertEqual(result['frames'], 5)
+        self.assertEqual(len(list(folder.glob('*.jpg'))), 5)
+        cleanup = result['cleanup']
+        self.assertTrue(cleanup['issues'])
+        backup = self.project.path(cleanup['backup'])
+        self.assertTrue((backup / '000.jpg').is_file())
+        self.assertEqual((backup / 'late.txt').read_bytes(), b'keep')
 
     def test_frames_need_exactly_one_source(self):
         with self.assertRaises(NTFError) as error:
