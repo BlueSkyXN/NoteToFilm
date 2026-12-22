@@ -234,7 +234,7 @@ python3 scripts/sync_skill_references.py --check
 
 分发器按 CLI 组件清单收集 CLI 源码、技能、配置样例、示例生成器、文档和测试。ZIP 与 tar.gz 都保留仓库布局；不复制 Web 应用、已安装环境、制作项目或 `local/`。解压后从其中的 `README.md` 开始。
 
-GitHub Actions 在推送和 PR 时运行 `cli-regression`，执行同一个 `scripts/check_cli.py`。Web 的既有回归由 `scripts/check_tests.py` 执行，在 Actions 中手动触发 `offline-regression` 运行。
+GitHub Actions 在推送和 PR 时运行四项 CLI 检查，包括严格回归、真实 Chromium 渲染、Windows 安装与升级、历史工程移交与返修。各项依赖和本地复现方法见[开发与发版](docs/development.md#ci)。Web 工作台的 `offline-regression` 仍只在手动触发时运行。
 
 ## 当前边界
 
