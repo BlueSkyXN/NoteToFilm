@@ -47,6 +47,8 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 ### 独立审片
 
+`compare --window` 对两个视频分别读取原帧显示时间。以用户指定的事件为相对零点，在两边都有画面的区间合并换帧时刻。每一步列出两边当时正在显示的帧。离线页面只携带选定区间的缩图、标签、时间和可选的声音。音轨按各自首帧时钟截取，和 `clip` 使用相同的起点换算。
+
 `inspect --anomalies` 用视频的显示时间定位画面变化和声音中断。`clip` 和 `proxy` 沿用同一时间基准，导出后再从文件读回帧时间，与原片逐帧核对。媒体和对应的 JSON 映射保存在指定位置，不登记为工程素材，也不改变采用关系。正式合成继续引用原素材。
 
 ## 项目里有什么
@@ -139,6 +141,7 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 | `synth.py` | `score` | 只用标准库合成乐器、音效与环境声；总线滤波、混音、母带与限幅交给 FFmpeg |
 | `sheet.py`、`compare.py`、`inspection.py` | `sheet`、`compare`、`inspect` | 按时间抽帧拼联系表；多画面并排、叠合与局部放大；探测、全量解码、冻结与低运动（可标有意停留）、剪点与镜长、黑场（区分全黑与深色有内容）与停顿检测（区分极低电平与全声道零样本）；倍频程平衡、重拍前凹陷与波形频谱图 |
 | `changes.py`、`review_frames.py`、`review_sheet.py` | `inspect --changes`、`sheet --adaptive/--changes/--events` | 按视频帧的显示时间定位，在长边最多 768 像素的画面上找变化，回到原帧裁切放大 |
+| `compare_playback.py` | `compare --window` | 按同一事件对齐两版视频，用 `data/compare.html` 生成可逐帧查看的离线回放页 |
 | `anomalies.py` | `inspect --anomalies` | 逐帧定位短暂的画面变化和音轨中断 |
 | `review_media.py` | `clip`、`proxy` | 按原片时间导出短片、区间声音和整片代理，附时间映射 |
 | `loudness.py` | `normalize` | 双遍 loudnorm；复制第一条视频，只处理第一条音轨 |

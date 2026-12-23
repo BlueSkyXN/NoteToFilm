@@ -1,0 +1,9 @@
+{
+  "output": {"width": 1280, "height": 720, "fps": 30},
+  "background_audio": {"selection": "locator.score", "volume": 1.0, "loop": false},
+  "scenes": [{
+    "id": "guide",
+    "visuals": [{"selection": "web.guide"}],
+    "audio_policy": "silent"
+  }]
+}

@@ -1,4 +1,5 @@
 """用有非零起点、变帧率和多音轨的短片验证审片文件与原片时间的对应关系。"""
+import base64
 import contextlib
 import io
 import json
@@ -119,6 +120,88 @@ class ReviewMediaTests(unittest.TestCase):
         self.assertEqual(data['frames']['first_frame'], 5)
         self.assertEqual(data['frames']['frame_count'], 1)
         self.assertAlmostEqual(data['duration_seconds'], .005, places=5)
+
+    def test_compare_uses_both_clocks_and_holds_the_slower_picture(self):
+        from PIL import Image
+
+        # 左侧在 0.2 秒变白一帧，右侧在 5/30 至 10/30 秒之间保持第 5 帧。
+        target = self.root / 'pair'
+        label = '画面 </script><script>坏标签</script>'
+        result = self.call('compare', f'{self.video}@0.2', f'{self.vfr}@0.24', '--window', .05, .1,
+                           '--crop', '0.25,0,0.5,1', '--label', label, '--label', '乙', '--output', target)
+        report = json.loads(Path(result['compare_json']).read_text())
+        self.assertEqual(report['steps'][report['anchor_step']], {'offset_seconds': 0, 'frames': [4, 5]})
+        self.assertEqual([s['frames'] for s in report['steps']], [[3, 5], [4, 5], [5, 5], [5, 6]])
+        self.assertEqual(report['inputs'][0]['frame_times'], [.15, .2, .25])
+        self.assertEqual(report['inputs'][1]['frame_times'], [5/30, 10/30])
+        page = Path(result['page']).read_text()
+        self.assertNotIn(str(self.root), page)
+        self.assertNotIn(label, page)
+        data = json.JSONDecoder().raw_decode(page.split('const data = ', 1)[1])[0]
+        self.assertEqual(data['inputs'][0]['label'], label)
+        self.assertTrue(all(not m['audio'] for m in data['media']))
+        colors = []
+        for encoded in data['media'][0]['images']:
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as frame:
+                self.assertEqual(frame.size, (80, 90))
+                colors.append(frame.getpixel((40, 45))[0])
+        self.assertLess(max(colors[::2]), 20)
+        self.assertGreater(colors[1], 235)
+
+    def test_compare_clips_to_the_overlap_and_keeps_a_midframe_anchor(self):
+        result = self.call('compare', f'{self.video}@0.025', f'{self.video}@1.925',
+                           '--window', 1, 1, '--output', self.root / 'edges')
+        self.assertEqual((result['start_offset_seconds'], result['end_offset_seconds']), (-.025, .075))
+        steps = json.loads(Path(result['compare_json']).read_text())['steps']
+        self.assertEqual([s['offset_seconds'] for s in steps], [-.025, 0, .025])
+        self.assertEqual([s['frames'] for s in steps], [[0, 38], [0, 38], [1, 39]])
+
+    def test_compare_rounding_near_zero_and_an_exclusive_frame_boundary(self):
+        result = self.call('compare', f'{self.vfr}@{2/30}', f'{self.vfr}@{4/30}',
+                           '--window', 2, 2/30, '--output', self.root / 'thirds')
+        steps = json.loads(Path(result['compare_json']).read_text())['steps']
+        self.assertEqual([s['frames'] for s in steps], [[0, 2], [1, 3], [2, 4], [3, 5]])
+
+    def test_compare_clip_microsecond_rounding_does_not_split_one_change_in_two(self):
+        cut = self.root / 'short.mp4'
+        self.call('clip', self.vfr, '--start', .1, '--end', 1.2, '--output', cut)
+        result = self.call('compare', f'{self.vfr}@0.7', f'{cut}@0.6',
+                           '--window', .1, .1, '--output', self.root / 'shorter')
+        steps = json.loads(Path(result['compare_json']).read_text())['steps']
+        self.assertEqual(len(steps), 6)
+        self.assertEqual(steps[result['anchor_step']]['offset_seconds'], 0)
+        self.assertTrue(all(a - b == 3 for a, b in (s['frames'] for s in steps)))
+
+    def test_compare_optional_sound_keeps_original_delay(self):
+        result = self.call('compare', f'{self.vfr}@0.8', f'{self.video}@0.2', '--window', .1, .3,
+                           '--with-audio', '--output', self.root / 'sound')
+        self.assertEqual([track['audio_stream_index'] for track in result['inputs']], [None, 1])
+        page = Path(result['page']).read_text()
+        tracks = json.JSONDecoder().raw_decode(page.split('const data = ', 1)[1])[0]['media']
+        self.assertIsNone(tracks[0]['audio'])
+        with wave.open(io.BytesIO(base64.b64decode(tracks[1]['audio']))) as sound:
+            self.assertEqual((sound.getnchannels(), sound.getframerate()), (2, 48000))
+            self.assertEqual(sound.getnframes(), 19200)
+            pcm = sound.readframes(sound.getnframes())
+            self.assertAlmostEqual(self.onset(pcm) / 2, .2, delta=.002)
+
+    def test_compare_rejects_incompatible_options_and_preserves_output(self):
+        out = self.root / 'invalid'
+        a, b = f'{self.video}@.2', f'{self.vfr}@.3'
+        for args in [(a, b, '--with-audio'), (a, '--window', 0, 1), (a, self.vfr, '--window', 0, 1),
+                     (a, b, '--window', -1, 1), (a, b, '--window', 0, 'nan'), (a, b, '--window', 1, 0),
+                     (a, b, '--window', 1, 1, '--overlay'), (a, b, '--window', 1, 1, '--at', 1),
+                     (a, b, '--window', 2, 11), (a, b, '--window', .2, .2, '--label', 'a'),
+                     (a, f'{self.video}@2', '--window', .1, .1)]:
+            with self.subTest(args=args):
+                error = self.call('compare', *args, '--output', out, success=False)
+                self.assertEqual(error['code'], 'compare_parameters')
+        self.assertFalse(out.exists())
+        out.mkdir()
+        (out / 'index.html').write_text('prior')
+        error = self.call('compare', a, b, '--window', 0, 1, '--output', out, success=False)
+        self.assertEqual(error['code'], 'output_exists')
+        self.assertEqual((out / 'index.html').read_text(), 'prior')
 
     def test_review_context_rounding_does_not_duplicate_the_first_frame(self):
         target = self.root / 'boundary.mp4'

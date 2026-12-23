@@ -58,6 +58,7 @@
 | 看局部变化的全景位置和前后放大图 | `ntf sheet FILE --changes --start 12 --end 16 --output DIR` |
 | 按全片秒数或镜内时点核对动作和文字 | `ntf sheet FILE --events events.json --output DIR [--timeline TIMELINE] [--adaptive]` |
 | 并排看指定时刻的画面、比较候选图 | `ntf compare A.mp4 B.mp4 --at 3 --at 9 --output DIR` / `ntf compare a.png b.png c.png --output DIR` |
+| 对齐两版的同一动作，循环播放或逐步查看 | `ntf compare A.mp4@3.4 B.mp4@4.6 --window 1 2 --output DIR`，需要试听时加 `--with-audio` |
 | 剪点两侧叠图核对位置 | `ntf compare prev.mp4@11.0 next.mp4@0.1 --overlay --output DIR` |
 | 局部放大查小字和细节 | `ntf compare clip.mp4@12.2 --crop 0.1,0.75,0.45,0.15 --cell-width 640 --output DIR` |
 | 看每个剪点前后 | `ntf sheet FILE --output DIR --timeline TIMELINE --cuts --fps 8` |
@@ -270,6 +271,17 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 这三种 `sheet` 模式的 `--budget` 限制不同源帧的总数（2–600，默认 96），`--max-cells` 控制每张全景联系表的格数。事件和必要边界超预算时，按 `details.required` 增大预算或缩小窗口。`sheet.json` 的 `selected_frames` 给出选中帧数，`sheets[].frames[]` 给出帧号、时刻和选取原因，`detail_sheets` 列出局部图及每行时点。自动模式的 `fps` 是分析频率，列出的画面间隔可能不同。
 
 ## 多图和跨版对照 · compare
+
+两种用法都需要 `render` 和空输出目录。
+
+**动作回放。** 先在两版各找出同一个事件，例如第一次亮灯。用 `ntf compare A.mp4@3.4 B.mp4@4.6 --window 1 2 --output DIR` 对齐 A 的 3.4 秒与 B 的 4.6 秒，看事件前 1 秒至后 2 秒。时刻从各自首个显示帧算起，须在片内。只保留双方都有画面的区间，含起点、不含终点。直接打开 `DIR/index.html`，或用 `ntf serve --directory DIR`。
+
+- 空格播放或暂停，左右箭头走到任一侧的上一次或下一次换帧，数字 0 回到事件。事件在一帧中间时也保留这一步。两侧各标原片帧号和该帧的显示起点。浏览器播放可能跳帧，查短暂状态用逐步查看。精查画质回到原片。
+- 可按顺序给两个 `--label`，中文直接显示。默认只导出画面。加 `--with-audio` 将各自第一条音轨的对应区间转为 48 kHz 双声道，缺音处补静音。有声音的一侧可单独试听，响度沿用原片。页面内嵌缩图、标签和所选声音，分享前核对内容授权。
+- `--window` 前段可为 0，后段须大于 0，合计最多 12 秒。两侧合计最多 1200 帧、9600 万像素。可用 `--crop` 先裁出两边同一区域，或用 `--cell-width` 减小回放画面长边上限（默认 480，范围 120–960 像素）。
+- `compare.json` 的 `steps` 给出每步的相对秒数 `offset_seconds` 和 A、B 原片帧号 `frames`。在各自的 `inputs` 中用 `frame_times[帧号 - first_frame]` 查原片显示时间。事件对应 `steps[anchor_step]`。下标和帧号都从 0 开始。两边换帧相差不超过 1 微秒时，在保留事件和全部原帧的前提下合并为一步。
+
+**静帧对比。** 不带 `--window` 时，按下列方式取图。
 
 `compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。对比图不含声音和取样点之间的过程。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
 

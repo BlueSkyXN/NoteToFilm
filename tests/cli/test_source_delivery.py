@@ -45,6 +45,8 @@ class SourceDeliveryTests(unittest.TestCase):
                 names = {Path(name).relative_to('notetofilm-cli').as_posix()
                          for name in source_zip.namelist()}
                 self.assertIn('runtime/notetofilm_cli/cli.py', names)
+                self.assertIn('runtime/notetofilm_cli/data/compare.html', names)
+                self.assertIn('.agents/skills/notetofilm-compose/assets/code-animation/locator-score.py', names)
                 self.assertIn('scripts/check_cli.py', names)
                 self.assertIn('configs/company.example.json', names)
                 self.assertIn('tests/cli/test_source_delivery.py', names)

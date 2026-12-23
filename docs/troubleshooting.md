@@ -152,6 +152,7 @@
 | `trace_parameters`、`trace_render_missing`、`trace_no_match` | 没有指定正确的版本或时间窗口 | 先用 `ntf trace PROJECT` 核对版本，再加 `--render ID` 对镜头表。结束秒数不属于该镜头 |
 | `trace_timeline_missing`、`trace_input_invalid`、`trace_mismatch` | 时间表缺失，或快照与登记的镜头、素材不匹配 | 恢复同一版本的 `timeline.json` 和 `inputs.json`，不要把当前选片填回历史版本 |
 | `sheet_parameters`、`review_parameters` | 时段、帧率或选帧方式冲突 | 用片内秒数，结束晚于开始。剪点用 `--cuts` 单独看。只按事件取帧时省去 `--fps` |
+| `compare_parameters` | 对比的输入、时刻、区间或选项不匹配 | 同步回放需要两个视频，各写 `FILE@秒数`，时刻早于片尾，并去掉 `--at`、`--overlay`、`--columns` 和 `--font-file`。提示超出帧数或像素上限时，缩短 `--window` 或减小 `--cell-width` |
 | `sheet_events` | 事件备稿有误或窗口内没有事件 | 核对 `events[].time`。按镜号定位时传本版 `--timeline`，检查 `scene` 仍存在，`offset` 小于镜长。窗口用全片秒数，`crop` 用 0–1 比例，见[示例](tutorial.md#4-看出片子哪里不对) |
 | `sheet_budget` | 指定事件和窗口边界放不下 | 按 `details.required` 调大 `--budget`，超过 600 则分段 |
 | `sheet_too_many_frames`、`review_too_many_samples` | 固定抽帧超过 600 帧或自动扫描超过 18,000 个采样时点 | 降低 `--fps` 或按 `--start`、`--end` 分段。降低输出预算不减少扫描次数 |
