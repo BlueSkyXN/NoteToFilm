@@ -60,10 +60,16 @@
 | code | 原因 | 处理 |
 |---|---|---|
 | `submission_unknown` | 提交后没拿到任务 ID，无法确认网关是否受理 | 不要直接重发。先在网关记录或用量中核对；确认没有受理后再用 `ntf run --retry` |
+| `retry_required` | 上次尝试失败、结果不明或被中断，命令没有自动重做 | 用 `ntf status` 查看状态。`unknown` 按 `submission_unknown` 核对，其余按错误原因修正，再加 `--retry`；生成请求会产生新费用 |
+| `pending_old_input` | 上次提交的远端任务还没取回，这个动作的输入已经改了 | 要原任务的结果时用 `ntf run PROJECT --action ID --poll-only`；要按新输入重做时加 `--retry`，会产生新费用 |
 | `action_busy` | 另一个本地进程正在处理这个动作 | 等它结束，用 `ntf status` 查看 |
 | `already_complete` | 动作已经完成 | 需要新版本时加 `--force`，会产生新费用 |
-| `action_exists` | `generate` 的 `action_id` 已存在 | 用 `ntf run --action ID` 继续；有意重做时加 `--force` |
+| `action_exists` | 动作 ID 已占用，或无法确认历史尝试均未发出 | 先查原动作，已有远端任务用 `ntf run PROJECT --action ID --poll-only` 继续。新增动作换 ID |
+| `wait_seconds` | 等待时间无效 | 用有限的非负秒数设置 `--wait-seconds`，不等待时填 0 |
+| `plan_restore_failed` | 写入动作状态失败，原工作流也未能恢复 | 暂停执行。若有 `details.backup`，用工程内该备份核对 `workflow.json`，再对照 `state.json` 检查动作和尝试 |
+| `audio_synthesis_failed` | Edge TTS 没有返回可用的配音 | 检查网络和 `voice` 名称，按 `details.exception_type` 排查后加 `--retry`；工程里已有的配音不受影响 |
 | `no_resumable_task` | `--poll-only` 时没有可续查的任务 | 去掉 `--poll-only` 正常执行 |
+| `missing_storyboard` | 执行 `ntf plan` 时还没有分镜 | 先用 `ntf storyboard PROJECT --file FILE` 保存分镜；只做单个素材时用 `ntf generate` 或 `ntf audio` |
 | `plan_missing` | 分镜已保存，还没有生成计划 | 先 `ntf plan PROJECT`，再 `run` |
 | `stale_plan` | 项目设置改了，计划已过期 | 重新 `ntf plan`；已提交的远端任务用 `--poll-only` 取回 |
 | `manual_action` | 这个动作需要 Agent 先准备输入 | 按动作说明写好输入文件，再继续 |
@@ -76,6 +82,7 @@
 
 | code | 原因 | 处理 |
 |---|---|---|
+| `project_exists` | `ntf init` 的目标目录已有项目 | 直接使用这个项目，或换一个目录 |
 | `not_a_project` | 目录里没有 `project.json` | 先 `ntf init`，或检查路径 |
 | `storyboard_format`、`duplicate_scene`、`invalid_id` | 分镜结构不对、镜头 ID 重复或含非法字符 | 镜头 ID 只用字母、数字、点、下划线和连字符 |
 | `missing_narration`、`missing_visual_prompt`、`missing_video_prompt` | `ntf plan` 发现镜头缺必要字段 | 补齐旁白或画面描述，或改用已有素材、静音／原声策略 |
@@ -93,7 +100,8 @@
 | `missing_snapshot` | 该版缺少输入快照 | 保留时间表，按需从备份恢复同一版的 `inputs.json` |
 | `empty_selection` | 采用时没有指定素材 | 用 `ntf select` 指定实际存在的素材 |
 | `selection_index` | `generate` 的 `select_index` 超出本次返回的候选数 | 改成有效序号，或之后用 `ntf select` 采用 |
-| `output_exists`、`output_input_collision` | 输出目录已存在，或会覆盖源文件 | 换一个新的输出目录 |
+| `output_exists`、`output_input_collision` | 输出已存在、会覆盖制作输入或无法核实旧目录 | 换一个新的输出目录。抽帧时可从 `details.references` 和 `details.unreadable_records` 查找引用或无法核对的记录 |
+| `frames_restore_failed` | 抽帧目录替换和回退均失败 | 从 `details.backup` 核对并取回原帧，保留目标位置后来写入的文件 |
 
 清理预览没有预期的文件时，先查 `protected`、`blocked_renders` 和 `unreadable_records`。新版本成功登记后通常已自动移除临时文件。`referenced` 表示仍有引用，`modified` 表示文件比完成时的时间表更新，`linked` 表示有硬链接。遇到 `render_modified` 先用 `ntf check PROJECT --portable` 核对历史版本。若 `cleanup.issues` 非空，确认成片可用后可重新运行 `ntf clean PROJECT --render ID` 预览。
 
@@ -106,10 +114,13 @@
 | `media_decode_failed` | 所选的音视频流无法完整解码 | 按 `decode_stream_indices` 和 `decode_error.details.stderr` 核对文件是否损坏或缺解码器，必要时重新导出 |
 | `compose_invalid`、`compose_unsupported` | 合成清单的字段或取值不对 | 按 `message` 中的字段名修正；清单写法见 compose Skill 的 `manifest.md` |
 | `narration_would_be_truncated` | 镜头时长短于实际旁白 | 加长镜头，或用 `ntf timing` 按实测旁白回填时长 |
+| `visual_too_short`、`visual_gap_unplanned` | 画面比该镜的旁白或镜头时长短 | 按 `details` 里的秒数补画面或调整时长；需要停在末帧时，在最后一个画面写 `"hold": true` |
+| `native_audio_missing` | 镜头用了 `audio_policy: native`，所选视频都没有声音 | 换带声音的视频，或把 `audio_policy` 改为 `silent`、`edge_tts` |
 | `transition_too_long`、`transition_narration_overlap`、`transition_subtitle_overlap`、`transition_text_overlap` | 转场太长，或与旁白、字幕、配字重叠 | 缩短转场，或调整旁白开始时间与字幕时段 |
 | `text_does_not_fit` | 字幕或配字比画面还高 | 调小字号或缩短文字 |
 | `media_duration_unknown` | 读不到视频或旁白时长 | 用 `ntf inspect --decode` 检查该文件是否完整 |
 | `render_duration_mismatch` | 视频轨时长与时间表不符 | 若旧版含一两帧的片段，升级到 0.17.1 或更高版本后重新合成。仍有偏差时，用 `--keep-intermediates` 核对镜头时长、素材和变速参数 |
+| `timing_audio_missing` | `ntf timing` 按实测回填时，`details.scene_id` 这一镜还没有配音 | 先 `ntf run PROJECT --kind audio`；只想估算时长时用 `--mode estimate` |
 | `timing_requires_split` | 有镜头超过 `--max-seconds` | 先拆分镜头，再回填时长 |
 
 ## 网页动画
@@ -120,7 +131,8 @@
 | `web_page_not_ready` | 页面没有提供 `window.render(t)`，或 `window.READY` 一直不为 true | 按 compose Skill 的代码动画骨架补齐约定 |
 | `web_page_error` | 页面脚本报错或资源加载失败 | 修正脚本；字体和图片放在页面目录内 |
 | `web_render_parameters` | 参数越界 | `--dpr` 1–3，`--subframes` 1–8，`--shutter` (0, 1]，`--grain` 0–40 |
-| `web_render_mismatch` | 导出视频与计划时长不符 | 检查 `window.DUR` 或 `--duration` |
+| `web_patch_base` | 局部重渲的页面、画幅、帧率、时长或渲染参数与已采用的版本不一致 | 核对采用位和 `details`，沿用原设置，或去掉 `--range` 重新渲染整片 |
+| `web_render_mismatch` | 导出视频与计划的画幅、帧率、时长或音轨不符 | 检查项目输出设置、`window.DUR` 和命令行指定的参数 |
 | 预览返回 `deterministic: false` | 画面不只由时间决定 | 按 `nondeterministic` 列出的时刻，查跨帧状态、随机数、实时时钟或晚到的资源 |
 
 ## 代码合成配乐

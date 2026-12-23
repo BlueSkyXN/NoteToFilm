@@ -32,7 +32,7 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | `tests/cli/` | CLI、媒体、Skill 布局与分发回归 | 否 | 改 runtime 或 Skill 结构后补测试 |
 | `configs/` | 通道与路由配置样例（只含环境变量名） | 否 | 新增模型、协议或路由样例时 |
 | `examples/` | 离线媒体样片生成器 | 否 | 改合成行为后核对样片 |
-| `docs/` | 面向人的说明：索引、工作原理、开发与发版、常见错误、技能布局、通道配置 | 否 | 改架构、命令错误、发版流程、Skill 职责或通道时，同步对应文档 |
+| `docs/` | 面向人的说明：索引、入门、工作原理、开发与发版、常见错误、技能布局、公开练习、通道配置 | 否 | 改架构、命令错误、发版流程、Skill 职责或通道时，同步对应文档 |
 | `app/`、`vendor/`、`tests/`（cli 以外） | Web 工作台及其测试，暂不维护 | 否 | 用户明确要求处理 Web 时 |
 | `local/`、`build/`、`dist/`、`data/` | 本机记录、构建产物、运行数据，均不提交 | 否 | — |
 
@@ -43,7 +43,10 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 | 命令 | 用途 | 环境要求 |
 |---|---|---|
 | `python3 -m pip install -e '.[audio,render,test]'` | 开发环境 | 需要网络安装依赖 |
-| `python3 scripts/check_cli.py` | 严格回归：测试数大于零、无失败、无跳过，含 shared 同步检查与分发安装 | 需要 FFmpeg、ffprobe（含 libx264、libmp3lame、aac、png 编码器）；模型与 TTS 使用替身，不联网 |
+| `python3 scripts/check_cli.py` | 严格回归：测试数大于零、无失败、无跳过，含 shared 同步检查与分发安装 | 需要 FFmpeg、ffprobe（含 libx264、libmp3lame、aac、png、ppm 编码器，以及 FLAC 编解码和文件读写）；模型与 TTS 使用替身，不联网、不启动浏览器 |
+| `python3 tests/cli/check_canvas_text.py`、`check_shot_examples.py`、`check_chromium.py` | 真实浏览器检查：画布文字、可编辑镜头、骨架页的局部重渲 | 需要 `.[web,render]`、FFmpeg 和中文字体；`check_chromium.py` 只用 Playwright 配套的 Chromium |
+| `python3 tests/cli/check_native_install.py` | 从源码包安装、升级和失败回退，覆盖中文与空格路径 | 不需要网络和 FFmpeg |
+| `python3 tests/cli/check_project_history.py` | 用旧版 CLI 生成工程，再以当前代码移交和返修 | 需要完整 Git 历史、Pillow、FFmpeg |
 | `python3 scripts/sync_skill_references.py --write` / `--check` | 把 `shared/` 同步到七个 Skill 的 `references/` / 只检查 | 无 |
 | `python3 scripts/package.py --output "dist/cli-v<版本>/notetofilm-cli-<版本>.zip"` | 生成源码分发包 | 发布附件按 CLI 标签存放，也支持输出到仓库外 |
 | `python3 scripts/build_binary.py` | 可选：本机构建 `dist/ntf`，不随发版、不含网页动画渲染 | 需要 `.[audio,render,build]`；产物与本机平台对应 |
@@ -76,8 +79,8 @@ NoteToFilm 让 Agent 把故事或业务材料做成可以继续修改的视频�
 1. 改动 `runtime/`、`tests/cli/`、`.agents/skills/`、`shared/`、`scripts/` 后运行 `python3 scripts/check_cli.py`，要求输出的 `failures`、`errors`、`skipped` 均为 0。
 2. 改动 `shared/` 后先运行 `python3 scripts/sync_skill_references.py --write`。
 3. 改动安装器或打包代码后，严格回归里的分发安装测试必须通过；改动冻结相关代码（`sys.frozen` 分支）时再运行 `python3 scripts/build_binary.py` 并执行 `dist/ntf --version`。
-4. GitHub Actions 的 `cli-regression` 在推送和 PR 时运行同一个 `check_cli.py`（Ubuntu、Python 3.11）；Web 的 `offline-regression` 只在手动触发工作流时运行。
-5. 回归不启动浏览器；改动 `web_render.py` 或代码动画骨架后，按 `docs/development.md` 的步骤手动渲染一次骨架页。
+4. 推送和 PR 时，GitHub Actions 运行四项 CLI 任务：`cli-regression`（同一个 `check_cli.py`）、`cli-chromium`、`cli-windows`、`cli-project-history`，内容与本地复现方法见 `docs/development.md` 的“CI”一节。Web 的 `offline-regression` 只在手动触发工作流时运行。
+5. 改动 `web_render.py`、代码动画骨架或可编辑镜头后，运行上表的浏览器检查；要逐步查看画面和参数时，按 `docs/development.md` 的步骤手动渲染骨架页。
 6. 合成、动效、联系表等媒体变化另用真实小样检查画面；需要网络、浏览器或付费通道的验证无法执行时，在汇报中写明未验证的部分。
 
 ## 给后续 Agent

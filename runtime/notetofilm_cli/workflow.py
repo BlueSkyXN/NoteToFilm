@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
+import shutil
+import uuid
+from contextlib import suppress
 
 from .errors import NTFError
 from .io import atomic_json, digest, file_digest, now, project_lock
 from .project import Project, check_id
-from .usage import usage
+from .usage import _submission, usage
 
 KINDS = {"image", "video", "audio", "compose", "manual"}
 
@@ -52,18 +54,75 @@ def validate_plan(plan):
     return actions
 
 
-def save_plan(project: Project, plan):
+def _store_plan(project, plan, state):
+    """调用方持有工程锁。先完成校验与状态推演，再写入计划和状态。"""
     validate_plan(plan)
-    plan = copy.deepcopy(plan)
     plan["schema_version"] = 1
     plan.setdefault("goal", "compose")
-    with project_lock(project.root):
-        atomic_json(project.root / "workflow.json", plan)
-        state = project.state
-        for action in plan["actions"]:
-            state["actions"].setdefault(action["id"], {"status": "pending", "attempts": [], "outputs": []})
+    _evaluate_actions(project, plan, state)
+    path = project.root / "workflow.json"
+    # 先在同一文件系统保留原件。状态写入时即使磁盘已满，回退也只需重命名。
+    backup = path.with_name(f".workflow-{uuid.uuid4().hex}.bak")
+    existed = path.exists() or path.is_symlink()
+    try:
+        if existed:
+            shutil.copy2(path, backup, follow_symlinks=False)
+        atomic_json(path, plan)
+    except BaseException:
+        backup.unlink(missing_ok=True)
+        raise
+    try:
         atomic_json(project.root / "state.json", state)
-    return refresh(project)
+    except BaseException:
+        try:
+            if existed:
+                backup.replace(path)
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise NTFError("plan_restore_failed", "恢复计划失败，请先核对工作流与动作状态，再继续执行。",
+                           {"backup": backup.name if existed else None}) from exc
+        raise
+    with suppress(OSError):
+        backup.unlink(missing_ok=True)
+
+
+def save_plan(project: Project, plan):
+    with project_lock(project.root):
+        _store_plan(project, copy.deepcopy(plan), project.state)
+    return status(project, refresh_first=False)
+
+
+def _local_failure(action, record, attempts):
+    """历史尝试缺少传输标记时，沿用用量统计对本地错误的判定。"""
+    if not record or record.get("status") != "failed" or record.get("outputs") or not record.get("attempts"):
+        return False
+    for tid in record["attempts"]:
+        attempt = attempts.get(tid)
+        if (not attempt or attempt.get("action_id") != action["id"] or attempt.get("status") != "failed"
+                or attempt.get("kind", action["kind"]) != action["kind"] or attempt.get("submission_started")
+                or _submission(attempt, attempt.get("outputs")) != "not_sent"):
+            return False
+    return True
+
+
+def add_request_action(project, action):
+    aid = check_id(action["id"], "action ID")
+    with project_lock(project.root):
+        plan, state = project.plan, project.state
+        index = next((i for i, item in enumerate(plan["actions"]) if item["id"] == aid), None)
+        record = state["actions"].get(aid)
+        if index is not None or record is not None:
+            if (index is None or plan["actions"][index]["kind"] != action["kind"]
+                    or not _local_failure(action, record, state["attempts"])):
+                raise NTFError("action_exists", "动作 ID 已占用。请核对原动作的提交状态，新增动作请换一个 ID。")
+            plan["actions"][index] = action
+            record["status"] = "pending"
+            record.pop("error", None)
+        else:
+            plan["actions"].append(action)
+        _store_plan(project, plan, state)
+    return aid
 
 
 def field(scene_id, name, default=None):
@@ -105,6 +164,8 @@ def make_plan(project: Project):
         for key in ("duration_seconds", "native_volume", "narration_volume", "subtitles_offset_seconds", "transition", "subtitles"):
             if key in scene:
                 compose_scene[key] = field(sid, key)
+        if "tail_seconds" in scene:
+            compose_scene["tail_seconds"] = field(sid, "tail_seconds", 0)
         if scene.get("audio"):
             compose_scene["audio"] = field(sid, "audio")
         elif audio_policy in ("edge_tts", "mix"):
@@ -124,8 +185,9 @@ def make_plan(project: Project):
             if "narration_start_seconds" in scene:
                 compose_scene["audio"]["start_seconds"] = field(sid, "narration_start_seconds", 0)
             all_dependencies.append(audio_id)
-        if scene.get("subtitles_path"):
-            compose_scene["subtitles_path"] = field(sid, "subtitles_path")
+        for key in ("subtitles_path", "native_subtitles_path"):
+            if scene.get(key):
+                compose_scene[key] = field(sid, key)
         if scene.get("text_overlays"):
             compose_scene["text_overlays"] = field(sid, "text_overlays")
         if scene.get("visuals"):
@@ -227,7 +289,7 @@ def refresh(project: Project):
 
 
 def _evaluate_actions(project, plan, state):
-    """更新传入的状态副本。只有 refresh 在事务中写回。"""
+    """更新传入的状态副本，由调用方决定是否写回。"""
     for action in plan["actions"]:
         record = state["actions"].setdefault(action["id"], {"status": "pending", "attempts": [], "outputs": []})
         record.pop("blocked_reason", None)

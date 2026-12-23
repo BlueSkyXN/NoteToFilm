@@ -9,10 +9,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
+from contextlib import contextmanager, suppress
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -191,6 +194,64 @@ def _range_fields(ranges):
     if len(ranges) == 1:
         return {'range': list(ranges[0])}
     return {'ranges': [list(r) for r in ranges]}
+
+
+def _frame_spans(ranges, fps, frames):
+    """重绘显示区间与请求相交的帧。时间上分开的两段也可能落在同一帧。"""
+    spans = []
+    for start, end in ranges:
+        first = math.floor(start * fps + 1e-8)
+        last = math.ceil(min(end, frames / fps) * fps - 1e-8)
+        if first >= last:
+            raise NTFError('web_render_parameters', '区间没有可重绘的帧，请核对起止秒数和帧率。')
+        if spans and first <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(last, spans[-1][1]))
+        else:
+            spans.append((first, last))
+    return spans
+
+
+def _matches_video(meta, settings, window):
+    fps = settings['fps']
+    return ((meta.get('width'), meta.get('height')) == (settings['width'], settings['height'])
+            and math.isclose(meta.get('fps') or 0, fps, rel_tol=1e-6)
+            and abs(meta['duration_seconds'] - window) < .5 / fps)
+
+
+def _check_export(path, settings, window):
+    meta = probe(path)
+    if meta.get('has_audio') or not _matches_video(meta, settings, window):
+        raise NTFError('web_render_mismatch', '请核对导出视频的画幅、帧率、时长和音轨。',
+                       {'expected': window, 'actual': meta['duration_seconds'],
+                        'expected_fps': settings['fps'], 'actual_fps': meta.get('fps')})
+
+
+@contextmanager
+def _media_pipe(args, *, encode):
+    """标准错误单独落临时文件，避免 FFmpeg 等待日志管道腾出空间。"""
+    with tempfile.TemporaryFile() as log:
+        stream = {'stdin': subprocess.PIPE} if encode else {'stdout': subprocess.PIPE}
+        process = subprocess.Popen(args, stderr=log, **stream)
+        pipe = process.stdin if encode else process.stdout
+        try:
+            yield pipe
+            if encode:
+                pipe.close()
+            if process.wait(timeout=600):
+                log.seek(max(0, log.tell() - 6000))
+                raise NTFError('media_command_failed', '动画帧编码失败。' if encode else '底片解码失败，请整支重新渲染。',
+                               {'stderr': log.read().decode(errors='replace')[-3000:]})
+        except subprocess.TimeoutExpired as exc:
+            raise NTFError('media_command_timeout', 'FFmpeg 处理动画帧超时，请检查底片和渲染参数。') from exc
+        except BrokenPipeError as exc:
+            raise NTFError('media_command_failed', 'FFmpeg 提前退出，请检查动画帧和编码参数。') from exc
+        finally:
+            # 异常时先终止进程，避免关闭写端时刷缓冲阻塞，或覆盖页面抛出的原始错误。
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            with suppress(OSError):
+                pipe.close()
 
 
 def _merge_spans(hits, step):
@@ -393,6 +454,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
         raise NTFError('web_render_parameters', '局部重渲沿用整片渲染时的颗粒设置，不另加 --grain；要换颗粒时整支渲染。')
     if time_range and text_scan is None:
         _pillow('--range')
+    if not preview_times and text_scan is None and not shutil.which('ffmpeg'):
+        raise NTFError('media_tool_missing', '渲染动画视频需要 FFmpeg，请安装后重试。')
     band = subtitle_band({**project.document.get('output', {}), 'width': settings['width'], 'height': settings['height']},
                          settings['width'], settings['height']) if text_check or text_scan is not None else None
     session = _Session(project, page, settings, duration, dpr=dpr, text_check=text_check or text_scan is not None)
@@ -404,6 +467,8 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
             if not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0:
                 raise NTFError('web_render_parameters', '页面未设置 window.DUR；用 --duration 指定秒数。')
         frames = math.ceil(duration * settings['fps'] - 1e-8)
+        if frames < 1:
+            raise NTFError('web_render_parameters', '动画时长太短，请增加时长后重试。')
         window = frames / settings['fps']
         base = {'scene_id': scene_id, 'page': page.relative_to(project.root.resolve()).as_posix(),
                 'duration_seconds': window, 'frames': frames, 'selection_slot': slot, 'browser': session.engine,
@@ -472,29 +537,20 @@ def web_render(project, page, *, scene_id, duration=None, select=None, fps=None,
             filters.append(f"scale={settings['width']}:{settings['height']}:flags=lanczos")
         if grain:
             filters.append(f'noise=alls={grain:g}:allf=t')
-        encoder = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-                                    '-f', 'image2pipe', '-framerate', settings['fps_expression'], '-c:v', 'png', '-i', '-',
-                                    '-an'] + (['-vf', ','.join(filters)] if filters else []) +
-                                   ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-preset', 'medium',
-                                    '-movflags', '+faststart', str(partial_file)],
-                                   stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        encode = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+                  '-f', 'image2pipe', '-framerate', settings['fps_expression'], '-c:v', 'png', '-i', '-', '-an']
+        if filters:
+            encode += ['-vf', ','.join(filters)]
+        encode += ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-preset', 'medium',
+                   '-movflags', '+faststart', str(partial_file)]
         fps_value = settings['fps']
-        try:
+        with _media_pipe(encode, encode=True) as encoder:
             for index in range(frames):
                 t = index / fps_value
                 samples = [min(max(0.0, t + ((k + .5) / subframes - .5) * shutter / fps_value), window - 1e-6)
                            for k in range(subframes)] if subframes > 1 else [t]
-                encoder.stdin.write(_average([session.frame(view, sample, t) for sample in samples]))
-            encoder.stdin.close()
-            stderr = encoder.stderr.read().decode(errors='replace')
-            if encoder.wait(timeout=600):
-                raise NTFError('media_command_failed', '动画帧编码失败。', {'stderr': stderr[-3000:]})
-        finally:
-            if encoder.poll() is None:
-                encoder.kill()
-        metadata = probe(partial_file)
-        if metadata.get('has_audio') or abs(metadata['duration_seconds'] - window) > 1.1 / settings['fps']:
-            raise NTFError('web_render_mismatch', '导出视频与计划时长不符。', {'expected': window, 'actual': metadata['duration_seconds']})
+                encoder.write(_average([session.frame(view, sample, t) for sample in samples]))
+        _check_export(partial_file, settings, window)
         destination = project.root / 'assets/videos' / ('web_' + uuid.uuid4().hex[:16] + '.mp4')
         destination.parent.mkdir(parents=True, exist_ok=True)
         partial_file.replace(destination)
@@ -554,19 +610,21 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
     Frames outside the ranges are decoded from that video and encoded again with the new ones, once for all ranges,
     so several fixes in one call cost one re-encode; grain the base was rendered with is added to the new frames only,
     since the decoded ones already carry it."""
-    selected = project.state.get('selection', {}).get(slot)
+    state = project.state
+    selected = state.get('selection', {}).get(slot)
     selected = selected[0] if isinstance(selected, list) and selected else selected
-    asset = project.state['assets'].get(selected) if isinstance(selected, str) else None
+    asset = state['assets'].get(selected) if isinstance(selected, str) else None
     if not asset or asset.get('source', {}).get('type') != 'web' or asset.get('source', {}).get('page') != base['page']:
         raise NTFError('web_patch_base', '局部重渲要拼回同一页面已采用的整片；先整支渲染一次，或用 --select 指向它。',
                        {'selection_slot': slot})
-    source = project.path(asset['path'])
+    # 同画幅、帧率和时长的文件也可能被换过。按登记摘要核对实际参与拼接的底片。
+    source = project.path(project.resolve({'asset_id': selected}, state)['path'])
     meta = probe(source)
     fps = settings['fps']
-    if (meta.get('width'), meta.get('height')) != (settings['width'], settings['height']) \
-            or abs(meta['duration_seconds'] - window) > 1.1 / fps:
-        raise NTFError('web_patch_base', '已采用的整片和这次的画幅或时长不一致（旁白或时间表改过）；整支重新渲染。',
-                       {'base': {k: meta.get(k) for k in ('width', 'height', 'duration_seconds')}, 'expected_duration': window})
+    if not _matches_video(meta, settings, window):
+        raise NTFError('web_patch_base', '已采用的整片与本次画幅、帧率或时长不一致，请沿用原设置或整支重新渲染。',
+                       {'base': {k: meta.get(k) for k in ('width', 'height', 'fps', 'duration_seconds')},
+                        'expected_fps': fps, 'expected_duration': window})
     # Full renders made before these settings were recorded carry none; there is nothing to compare against.
     mismatched = {key: {'base': asset['source'][key], 'given': options[key]}
                   for key in PATCH_SETTINGS if key in asset['source'] and asset['source'][key] != options[key]}
@@ -574,9 +632,7 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
         raise NTFError('web_patch_base', '局部重渲的 --dpr、--subframes、--shutter 须与那支整片相同，否则补上的这一段与其余画面不一致；按 details.settings 里的 base 重试，要换设置就整支重新渲染。',
                        {'selection_slot': slot, 'settings': mismatched})
     frames = base['frames']
-    spans = [(max(0, math.ceil(start * fps - 1e-8)), min(frames, math.ceil(min(end, window) * fps - 1e-8)))
-             for start, end in time_range]
-    spans = [(first, last) for first, last in spans if last > first]
+    spans = _frame_spans(time_range, fps, frames)
     grain = asset['source'].get('grain', 0)
     enable = '+'.join(f'between(n,{first},{last - 1})' for first, last in spans)
     filters = ['-vf', f"noise=alls={grain:g}:allf=t:enable='{enable}'"] if grain and spans else []
@@ -584,16 +640,16 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
     frame_bytes = size[0] * size[1] * 3
     job.mkdir(parents=True)
     partial_file = job / 'render.mp4'
-    decoder = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', str(source),
-                                '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    encoder = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-                                '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{size[0]}x{size[1]}',
-                                '-framerate', settings['fps_expression'], '-i', '-', '-an'] + filters +
-                               ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-preset', 'medium',
-                                '-movflags', '+faststart', str(partial_file)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
+    decode = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-i', str(source),
+              '-frames:v', str(frames), '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
+    encode = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+              '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{size[0]}x{size[1]}',
+              '-framerate', settings['fps_expression'], '-i', '-', '-an', *filters,
+              '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '16', '-preset', 'medium',
+              '-movflags', '+faststart', str(partial_file)]
+    with _media_pipe(decode, encode=False) as decoder, _media_pipe(encode, encode=True) as encoder:
         for index in range(frames):
-            old = _read_exact(decoder.stdout, frame_bytes)
+            old = _read_exact(decoder, frame_bytes)
             if len(old) != frame_bytes:
                 raise NTFError('web_patch_base', '已采用的整片帧数不够，无法局部替换；整支重新渲染。', {'frame': index})
             if any(first <= index < last for first, last in spans):
@@ -601,22 +657,10 @@ def _patch(project, session, view, job, base, settings, window, time_range, slot
                 samples = [min(max(0.0, t + ((k + .5) / subframes - .5) * shutter / fps), window - 1e-6)
                            for k in range(subframes)] if subframes > 1 else [t]
                 old = _rgb(_average([session.frame(view, sample, t) for sample in samples]), size)
-            encoder.stdin.write(old)
-        encoder.stdin.close()
-        stderr = encoder.stderr.read().decode(errors='replace')
-        if encoder.wait(timeout=600):
-            raise NTFError('media_command_failed', '动画帧编码失败。', {'stderr': stderr[-3000:]})
-    finally:
-        for process in (decoder, encoder):
-            if process.poll() is None:
-                process.kill()
-            process.wait()
-            for stream in (process.stdin, process.stdout, process.stderr):
-                if stream and not stream.closed:
-                    stream.close()
-    metadata = probe(partial_file)
-    if metadata.get('has_audio') or abs(metadata['duration_seconds'] - window) > 1.1 / fps:
-        raise NTFError('web_render_mismatch', '导出视频与计划时长不符。', {'expected': window, 'actual': metadata['duration_seconds']})
+            encoder.write(old)
+    _check_export(partial_file, settings, window)
+    # 解码和补帧可能耗时较长。发布前确认底片在此期间没有变动。
+    project.resolve({'asset_id': selected}, state)
     destination = project.root / 'assets/videos' / ('web_' + uuid.uuid4().hex[:16] + '.mp4')
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial_file.replace(destination)

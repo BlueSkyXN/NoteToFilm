@@ -149,12 +149,12 @@ ntf routes --config /path/to/routes.json
 
 初始文件包含七条待配置路由；需要按实际网关确认地址、认证、模型、协议和能力后使用。`configs/` 提供通用结构及协议样例。协议和能力由配置声明，支持 `openai-images`、`ark-video`、`newapi-video`、`gemini-veo`；各模型实际可用模式取决于所选服务。
 
-密钥不写进路由配置和 Skill。地址与密钥按下面的顺序取得：
+密钥不写进路由配置和 Skill。地址与密钥有两种来源：
 
-1. 环境变量（如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`），优先级最高。没有设置时，命令启动时读取 `.env`（每行 `NAME=value`）：设置了 `NTF_ENV_FILE` 时只读它指定的文件；否则先读当前工作目录的 `.env`，再读仓库根目录的 `.env`（已被 git 忽略；只有从源码、可编辑安装或仓库内构建的 `dist/ntf` 运行时才会读到）。
-2. 路由连接写 `"codex_provider": "selected"` 时，每次请求即时读取 Codex 配置中当前 provider 的 `base_url` 与令牌；也可写具体 provider 名称。`configs/cpa-uniapi.example.json` 的生图连接按此方式与 Codex 共用。
+- **环境变量或 `.env`**　变量名如 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`，`.env` 每行写一个 `NAME=value`。从源码运行时放在仓库根目录（已被 git 忽略），用安装器装出的 `ntf` 时放在运行命令的目录，也可用 `NTF_ENV_FILE` 指定文件。
+- **Codex 配置**　路由连接写 `"codex_provider": "selected"` 时，每次请求即时读取 Codex 配置中当前 provider 的 `base_url` 与令牌；也可写具体 provider 名称。`configs/cpa-uniapi.example.json` 的生图连接按此方式与 Codex 共用。
 
-用安装器装出的 `ntf` 只读当前工作目录的 `.env`：把它放在运行命令的目录，或用 `NTF_ENV_FILE` 指定文件。路由配置里直接写了 `base_url` 时，地址以它为准，高于环境变量和 Codex 配置。
+同时设置时，环境变量优先于 `.env` 和 Codex 配置，路由配置里直接写的 `base_url` 优先于三者。完整顺序见[地址与凭据的来源](docs/company-protocols.md#地址与凭据的来源)。
 
 `ntf routes --config FILE` 显示每条路由的地址来源、凭据来源和实际读取的 `env_files`。仍可用 `--connections-file /path/to/connections.private.json` 为单次调用绑定私有连接。业务材料和生成媒体放在源码之外。请求、模式及失败处理见 [通道配置说明](docs/company-protocols.md)。
 
@@ -192,27 +192,17 @@ ntf diff PROJECT --from OLD --to NEW --expect-scene s03
 
 长片可用 `ntf sheet film.mp4 --adaptive --budget 48 --output overview` 选取最多 48 个不同的源帧。图解中的节点、状态灯或数字变化很小，试用 `ntf sheet film.mp4 --changes --output details` 查看全景位置和前后放大图。已知某处应当出现什么时，用 `--events` 核对指定时点，即使那里没有检测到变化。需要 `render`，用法见[审片示例](docs/tutorial.md#4-看出片子哪里不对)。
 
-### 查看工程占用与清理临时文件
+### 占用、清理与缓存复用
 
 ```sh
-ntf storage PROJECT
-ntf clean PROJECT --render ID
+ntf storage PROJECT                        # 按用途统计文件大小
+ntf clean PROJECT --render ID              # 预览某一版可清理的合成临时文件
+ntf cache PROJECT --max-bytes 1000000000   # 预览把共享缓存降到 10 亿字节以内
 ```
 
-第一条按用途统计文件大小，第二条只预览指定合成版本的清理清单。用 `ntf trace PROJECT` 查合成 ID。核对候选路径和项目外引用后，需要删除时再执行 `ntf clean PROJECT --render ID --apply`。省略 `--render ID` 时检查整个工程。
+三条命令都只读。核对候选路径、制作原件和工程外引用后，在 `clean` 或 `cache` 命令后加 `--apply` 才会删除。共享缓存由多个版本共用，回收后可从原件重建。
 
-新成片成功登记后默认移除本次合成的临时片段和拼接列表，保留成片、分轨、字幕、时间表、输入快照和返修缓存。需要保留调试文件时在 `compose` 或 `run` 后加 `--keep-intermediates`。具体范围见[命令说明](shared/commands.md)。
-
-### 跨版本复用画面和声音
-
-镜头画面和声音分开存入工程的 `cache/segments/`。声音缓存默认用无损 FLAC，旧 WAV 可直接复用。成片仍为 MP4，`--stems` 导出 WAV 分轨。例如只改一镜的配音，其他条件不变时，新版只需增加一份声音缓存。已交付的 MP4、字幕、分轨和时间表各自独立。用 `--reuse-from OLD` 指定合成 ID 可以跳过已经核验的画面或声音处理。旧项目无需转换。
-
-```sh
-ntf cache PROJECT
-ntf cache PROJECT --max-bytes 1000000000
-```
-
-第一条检查共享文件并列出引用版本，第二条预览把共享缓存降到 10 亿字节以内的方案。核对原件和外部引用后，在第二条命令后加 `--apply` 才会删除候选文件。目标容量只用于这一次回收。回收会影响共享这些文件的所有版本，后续合成可从原件重建。普通 `ntf clean` 保留共享缓存。
+新成片登记后默认已移除本次的临时文件，需要排查时在 `compose` 或 `run` 后加 `--keep-intermediates`。镜头画面和声音分开缓存，合成时加 `--reuse-from OLD` 可跳过已核验的部分。例如只改一镜的配音、其他条件不变时，只需重做这一镜的声音。清理范围、缓存格式和统计口径见[命令说明](shared/commands.md)。
 
 ## 开发、验证与打包
 
@@ -225,16 +215,11 @@ python3 scripts/package.py --output "dist/cli-v${version}/notetofilm-cli-${versi
 
 命令请用装好上述依赖的解释器执行；环境准备、回归不覆盖的部分与发版步骤见[开发与发版](docs/development.md)。严格入口要求测试数大于零、无失败且无跳过，包含真实本地媒体处理、协议与恢复测试，以及从源码包安装七个 Skill 和真实 CLI、移走源码后再合成与检查的验证。模型与 TTS 使用测试替身。
 
-公共说明只在 `shared/` 修改，再运行：
-
-```bash
-python3 scripts/sync_skill_references.py --write
-python3 scripts/sync_skill_references.py --check
-```
+改 `shared/` 下的公共说明后，运行 `python3 scripts/sync_skill_references.py --write` 同步到七个 Skill。
 
 分发器按 CLI 组件清单收集 CLI 源码、技能、配置样例、示例生成器、文档和测试。ZIP 与 tar.gz 都保留仓库布局；不复制 Web 应用、已安装环境、制作项目或 `local/`。解压后从其中的 `README.md` 开始。
 
-GitHub Actions 在推送和 PR 时运行 `cli-regression`，执行同一个 `scripts/check_cli.py`。Web 的既有回归由 `scripts/check_tests.py` 执行，在 Actions 中手动触发 `offline-regression` 运行。
+GitHub Actions 在推送和 PR 时运行四项 CLI 检查，包括严格回归、真实 Chromium 渲染、Windows 安装与升级、历史工程移交与返修。各项依赖和本地复现方法见[开发与发版](docs/development.md#ci)。Web 工作台的 `offline-regression` 仍只在手动触发时运行。
 
 ## 当前边界
 

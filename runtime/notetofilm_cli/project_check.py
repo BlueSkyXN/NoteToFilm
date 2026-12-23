@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .compose import _settings, _subtitle_warnings, _value, plan_timeline
 from .errors import NTFError
@@ -79,7 +79,7 @@ class _Check:
         if not isinstance(value, str) or not value.strip():
             self.issue(file, path, "invalid_path", "请填写工程内的文件路径。")
             return None
-        if self.portable and Path(value).is_absolute():
+        if self.portable and (PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()):
             self.issue(file, path, "absolute_path", "请把文件放在工程内，改用相对路径后再移交。")
             return None
         try:
@@ -327,7 +327,7 @@ class _Check:
             else:
                 self.scenes = {s["id"]: s for s in board["scenes"]}
                 for index, scene in enumerate(board["scenes"]):
-                    for key in ("duration_seconds", "native_volume", "narration_volume", "narration_start_seconds"):
+                    for key in ("duration_seconds", "tail_seconds", "native_volume", "narration_volume", "narration_start_seconds"):
                         if scene.get(key) is not None:
                             try:
                                 _value(scene[key], key, positive=key == "duration_seconds")

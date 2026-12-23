@@ -13,7 +13,7 @@ import tempfile
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess:
-    result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode:
         raise ValueError(f"{Path(argv[0]).name} 执行失败：{result.stderr[-2000:].strip()}")
     return result

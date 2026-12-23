@@ -60,7 +60,7 @@ def export_preview(project, *, output=None, video=None, render_id=None, timeline
     if timeline_file:
         timeline=json.loads(Path(timeline_file).expanduser().resolve().read_text(encoding='utf-8'))
     elif record.get('timeline_path'):
-        timeline=json.loads(project.path(record['timeline_path']).read_text())
+        timeline=json.loads(project.path(record['timeline_path']).read_text(encoding='utf-8'))
     windows=_timeline(timeline, info['duration_seconds'] if info else None, info.get('fps',30) if info else 30) if timeline else {}
     storyboard = project.storyboard.get('scenes',[])
     if timeline_file and storyboard and set(windows) != {scene['id'] for scene in storyboard}:
@@ -115,7 +115,7 @@ def export_preview(project, *, output=None, video=None, render_id=None, timeline
     title=html.escape(project.document.get('title','视频项目'))
     page='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title><style>body{max-width:1180px;margin:30px auto;padding:0 22px;background:#131b22;color:#e5ecec;font:15px/1.65 sans-serif}h1{font-size:28px}video{display:block;width:100%;background:#000}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0}button{padding:0;background:#1d2a33;border:1px solid #41505c;color:#e4e9e8;text-align:left;cursor:pointer}img,.missing{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}.missing{display:grid;place-items:center;color:#a7b7be}button b,button p{display:block;margin:10px 12px}button p{font-size:12px;color:#afbec6}a{color:#cdb482}.meta{color:#afbec6}@media(max-width:780px){.grid{grid-template-columns:repeat(2,1fr)}}</style><h1>__TITLE__</h1><p class="meta">__META__</p>__PLAYER__<div class="grid">__CARDS__</div><script>let v=document.getElementById('film');document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{v.currentTime=Number(b.dataset.start);v.play()});</script></html>'''
     meta=f'{len(rows)} 幕'+(f' · {info["duration_seconds"]:.2f} 秒 · {info["width"]}×{info["height"]}' if info else ' · 分镜预览')
-    (directory/'review.html').write_text(page.replace('__TITLE__',title).replace('__META__',meta).replace('__PLAYER__',player).replace('__CARDS__',''.join(cards)))
+    (directory/'review.html').write_text(page.replace('__TITLE__',title).replace('__META__',meta).replace('__PLAYER__',player).replace('__CARDS__',''.join(cards)), encoding='utf-8')
     bundle={'scene_count':len(rows),'movie':'movie.mp4' if movie else None,'scenes':rows,'reused_source_groups':reused}
     atomic_json(directory/'review-data.json',bundle)
     source_cli=Path(__file__).resolve().parents[2]/'scripts/ntf.py'

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import copy
+import contextlib
+import io
+import json
 import os
 import tempfile
 import threading
@@ -11,7 +14,7 @@ from unittest.mock import patch
 
 from notetofilm_cli.cli import add_request, main
 from notetofilm_cli.errors import NTFError
-from notetofilm_cli.io import digest
+from notetofilm_cli.io import atomic_json, digest
 from notetofilm_cli.project import init_project
 from notetofilm_cli.runner import _claim, execute_action, run
 from notetofilm_cli.workflow import action_request, make_plan, save_plan, status, validate_plan
@@ -144,7 +147,7 @@ class WorkflowTests(unittest.TestCase):
         scenes = [{"id":"07","title":"First","narration":"One"},
                   {"id":"10","title":"Second","narration":"Two"}]
         self.project.put_storyboard({"scenes":scenes})
-        view = (self.project.root/'views/storyboard.md').read_text()
+        view = (self.project.root/'views/storyboard.md').read_text(encoding='utf-8')
         self.assertIn('## 01 · First', view)
         self.assertIn('## 02 · Second', view)
         self.assertEqual([s['id'] for s in self.project.storyboard['scenes']], ['07','10'])
@@ -287,6 +290,101 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotEqual(aid, "generate")
         with self.assertRaises(NTFError):
             add_request(self.project, {"kind": "image", "action_id": "generate", "prompt": "duplicate"})
+
+    def test_invalid_replacement_preserves_failed_request_and_retry_requirement(self):
+        request = {"kind": "image", "action_id": "cover", "prompt": "old"}
+        aid = add_request(self.project, request)
+        with self.adapter_context(FakeAdapter()), patch("notetofilm_cli.capabilities.check_request",
+                                                       side_effect=NTFError("unsupported_parameter", "size")):
+            result = run(self.project, {}, action_id=aid)
+        self.assertEqual(result["executed"][0]["status"], "failed")
+        original = self.project.plan, self.project.state
+        for change, code in [({"needs": ["missing"]}, "unknown_dependency"),
+                             ({"needs": [aid]}, "dependency_cycle"),
+                             ({"selection_slot": "bad slot"}, "invalid_id"),
+                             ({"kind": "video"}, "action_exists")]:
+            with self.subTest(change=change), self.assertRaises(NTFError) as error:
+                add_request(self.project, {**request, "prompt": "new", **change})
+            self.assertEqual(error.exception.code, code)
+            self.assertEqual((self.project.plan, self.project.state), original)
+        with patch("notetofilm_cli.runner.execute_action") as execute:
+            self.assertEqual(run(self.project, {})["executed"], [])
+            execute.assert_not_called()
+
+        def fail_state(path, data):
+            if path.name == "state.json":
+                raise OSError("state write failed")
+            atomic_json(path, data)
+
+        with patch("notetofilm_cli.workflow.atomic_json", side_effect=fail_state), self.assertRaises(OSError):
+            add_request(self.project, {**request, "prompt": "new"})
+        self.assertEqual((self.project.plan, self.project.state), original)
+
+    def test_unknown_submission_or_audio_cannot_be_replaced_as_an_image(self):
+        for kind in ("audio", "image"):
+            aid = add_request(self.project, {"kind": kind, "action_id": kind})
+            with self.project.transaction() as state:
+                state["attempts"][aid] = {"id": aid, "action_id": aid, "kind": kind, "status": "failed"}
+                state["actions"][aid].update(status="failed", attempts=[aid])
+            before = self.project.plan, self.project.state
+            with self.assertRaises(NTFError) as error:
+                add_request(self.project, {"kind": "image", "action_id": aid})
+            self.assertEqual(error.exception.code, "action_exists")
+            self.assertEqual((self.project.plan, self.project.state), before)
+
+    def test_generate_checks_config_connections_and_wait_before_enqueuing(self):
+        root = self.project.root
+        request, valid, invalid = (root / name for name in ("request.json", "valid.json", "invalid.json"))
+        atomic_json(valid, {"routes": {}, "connections": {}})
+        atomic_json(invalid, {})
+        original = {"kind": "image", "action_id": "cover", "prompt": "old"}
+        add_request(self.project, original)
+        with self.adapter_context(FakeAdapter()), patch("notetofilm_cli.capabilities.check_request",
+                                                       side_effect=NTFError("unsupported_parameter", "size")):
+            run(self.project, {}, action_id="cover")
+        before = self.project.plan, self.project.state
+        cases = [(["--config", str(invalid)], "config_invalid"),
+                 (["--config", str(valid), "--connections-file", str(invalid)], "connections_format"),
+                 *[(["--config", str(valid), "--wait-seconds", wait], "wait_seconds")
+                   for wait in ("-1", "nan", "inf")]]
+        with patch("notetofilm_cli.runner.execute_action", return_value={"status": "blocked"}) as execute:
+            for aid in ("cover", "brand-new"):
+                atomic_json(request, {**original, "action_id": aid, "prompt": "new"})
+                for args, code in cases:
+                    err = io.StringIO()
+                    with self.subTest(aid=aid, args=args), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(main(["generate", str(root), "--request", str(request), *args]), 2)
+                        self.assertEqual(json.loads(err.getvalue())["error"]["code"], code)
+                        self.assertEqual((self.project.plan, self.project.state), before)
+            self.assertEqual(run(self.project, {})["executed"], [])
+            execute.assert_not_called()
+
+    def test_save_plan_rolls_back_on_state_write_failure(self):
+        workflow = self.project.root / "workflow.json"
+        workflow.write_text(json.dumps(self.project.plan), encoding="utf-8")
+        state = self.project.state
+
+        def fail_state(path, data):
+            if path.name == "state.json":
+                raise OSError("state write failed")
+            atomic_json(path, data)
+
+        for present in (True, False):
+            if not present:
+                workflow.unlink()
+            old = workflow.read_bytes() if present else None
+            with patch("notetofilm_cli.workflow.atomic_json", side_effect=fail_state), self.assertRaises(OSError):
+                save_plan(self.project, {"actions": [{"id": "cover", "kind": "image"}]})
+            self.assertEqual(workflow.read_bytes() if workflow.exists() else None, old)
+            self.assertEqual(self.project.state, state)
+
+    def test_concurrent_request_additions_keep_both_actions(self):
+        def add(aid):
+            return add_request(self.project, {"kind": "image", "action_id": aid, "prompt": aid})
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            ids = set(pool.map(add, [f"cover{i}" for i in range(8)]))
+        self.assertEqual({a["id"] for a in self.project.plan["actions"]}, ids)
+        self.assertEqual(set(self.project.state["actions"]), ids)
 
     def test_request_stopped_by_local_checks_can_be_sent_again_under_its_id(self):
         aid = add_request(self.project, {"kind": "image", "action_id": "g.cover", "prompt": "cover", "output": {"size": "1920x1080"}})

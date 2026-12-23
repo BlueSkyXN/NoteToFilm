@@ -43,7 +43,7 @@ ntf install-info
 .venv/bin/python scripts/check_cli.py
 ```
 
-严格回归依次检查 Python 版本、测试依赖、FFmpeg 编码器、`shared/` 与七个 Skill 的同步状态，再运行 `tests/cli/` 全部测试。要求测试数大于零，且没有失败、错误或跳过。模型通道与 TTS 使用替身，不联网，不产生费用。
+严格回归依次检查 Python 版本、测试依赖、FFmpeg 编码器、`shared/` 与七个 Skill 的同步状态，再运行 `tests/cli/test_*.py`。要求测试数大于零，且没有失败、错误或跳过。模型通道与 TTS 使用替身，不联网，不产生费用。浏览器、原生安装和历史版本专项检查单独执行，见 [CI](#ci)。
 
 只跑部分测试：
 
@@ -51,11 +51,11 @@ ntf install-info
 PYTHONPATH=runtime:tests/cli .venv/bin/python -m unittest test_company_protocols -k config_init
 ```
 
-### 回归不覆盖的部分
+### 严格回归之外的验证
 
 | 部分 | 怎么验证 |
 |---|---|
-| `web-render` 的真实浏览器渲染 | 测试只覆盖参数检查和辅助逻辑。按下方步骤手动渲染骨架页 |
+| `web-render` 的真实浏览器渲染 | CI 有独立的 Chromium 任务。需要逐步查看画面和参数时按下方步骤渲染骨架页 |
 | 真实模型通道 | 需要网络与私有连接，会产生费用，须事先获得授权；结果记入路由的 `capabilities.evidence` |
 | 画面与叙事质量 | 用真实小样生成联系表（`ntf sheet`）查看 |
 
@@ -94,7 +94,7 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 | 新增依赖 | 放进可选 extra，说明用途；基础命令保持只依赖标准库 |
 | 复用第三方代码或文本 | 在根目录 `THIRD_PARTY_NOTICES.md` 登记来源、协议、位置并附原许可文本；只复用与 GPL-3.0-or-later 兼容的内容 |
 
-真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略；`ntf` 先读当前目录的 `.env` 再读它，见[通道配置说明](company-protocols.md)），生图连接读取 Codex 配置。过程记录放 `local/`，不提交。
+真实连接地址和密钥只放仓库根目录 `.env`（已被 git 忽略，读取顺序见[通道配置说明](company-protocols.md#地址与凭据的来源)），生图连接读取 Codex 配置。过程记录放 `local/`，不提交。
 
 ## 端到端制作验证
 
@@ -109,12 +109,27 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 
 ## CI
 
-`.github/workflows/tests.yml` 有两个任务：
+推送、PR 和手动运行都会触发四个独立的 CLI 任务。各自使用临时工程，不调用生成通道。
 
 | 任务 | 触发 | 内容 |
 |---|---|---|
 | `cli-regression` | 推送、PR、手动 | Ubuntu 24.04、Python 3.11；安装 FFmpeg 与 `.[audio,render,test]`，检查 `ntf --version` 与 `install-info`，运行 `check_cli.py`，打源码包 |
+| `cli-chromium` | 推送、PR、手动 | 在 Chromium 中检查 Canvas 和镜头样例，渲染七秒骨架页，解码局部重渲的边界帧，核对区间内外的像素 |
+| `cli-windows` | 推送、PR、手动 | Windows 原生运行工作流和路径测试，验证源码包安装、中文目录、`ntf.cmd`、升级与失败回退。无需 FFmpeg |
+| `cli-project-history` | 推送、PR、手动 | 在 Ubuntu 用三个固定历史提交分别生成工程，移动目录，使用当前 CLI 追溯、预览清理范围、改镜头、重新合成和解码，检查旧版成片与缓存内容 |
 | `offline-regression` | 只在手动运行工作流时 | Web 的回归、前端语法检查和 Docker 镜像构建 |
+
+Chromium 任务需要 `.[web,render]`、FFmpeg、中文字体和当前 Playwright 配套的浏览器。首次准备浏览器可运行 `python -m playwright install chromium`。在仓库根用装好依赖的解释器执行以下命令。最后一项会检查浏览器身份，避免自动改用系统 Chrome 后漏测 Chromium。
+
+```bash
+python -B tests/cli/check_canvas_text.py
+python -B tests/cli/check_shot_examples.py
+python -B tests/cli/check_chromium.py
+```
+
+Windows 下从仓库根运行 `python -B tests/cli/check_native_install.py`。测试自行打包、解压并安装到临时目录。工作流与跨平台路径用例可按 `cli-windows` 的配置从 `tests/cli/` 运行，`PYTHONPATH` 指向仓库的 `runtime/`。该任务关闭 Python 默认 UTF-8 模式，检验程序如何处理中文和二进制输出。
+
+历史工程在含完整 Git 历史的仓库中运行 `python -B tests/cli/check_project_history.py`，需要 Pillow、FFmpeg 和 ffprobe。脚本用 `git archive` 提取固定提交中的 CLI，不切换工作树。0.9.0 覆盖无交付摘要的快照，0.14.0 覆盖逐镜 MOV，0.16.0 覆盖共享 WAV。历史代码仅用于生成离线小样。源码发行包不带 Git 历史，不能单独复现这一项。
 
 ## 发版
 
@@ -123,6 +138,6 @@ cp -R .agents/skills/notetofilm-compose/assets/code-animation "$W/proj/animation
 3. 在 `CHANGELOG.md` 把"未发布"改成发布日期。
 4. 运行严格回归。
 5. 发布附件按 CLI 标签存放在 `dist/cli-v<版本>/`。用 `.venv/bin/python scripts/package.py --output "dist/cli-v<版本>/notetofilm-cli-<版本>.zip"` 生成源码 ZIP。将扩展名换成 `.tar.gz` 可生成另一种源码包。将本版的 wheel 和 `SHA256SUMS` 放在同一目录。
-6. 开 PR，等 `cli-regression` 通过后合并。
+6. 开 PR，核对上述四个 CLI 任务的结果，处理失败后再合并。
 7. 打标签。仓库已有的 `v0.2.0`、`v0.3.0` 是 Web 版本，CLI 版本使用 `cli-v<版本>`（如 `cli-v0.3.0`），避免重名。
 8. 在合并提交上重新生成附件，与第 5 步的逐字节比对；一致后建 GitHub Release（标题 `NoteToFilm CLI <版本>`），上传两个源码包、wheel 和 `SHA256SUMS`，先存为草稿核对标签、说明和附件摘要，再公开为 Latest。公开后下载附件，执行 `shasum -a 256 -c SHA256SUMS`。
