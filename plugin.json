@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "notetofilm-cli",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "NoteToFilm CLI 与七个 Skill 协作完成视频制作，保留可继续修改的项目和素材。",
   "repository": "https://github.com/BlueSkyXN/notetofilm",
   "keywords": ["video", "cli", "ntf", "skills", "storyboard", "edge-tts"],
