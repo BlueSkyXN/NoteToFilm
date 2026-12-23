@@ -12,6 +12,8 @@ from .media import probe, run_media_command
 from .storage import _identity, _remove, require_unused_frame_directory
 
 _MARKER = '.ntf-frames.json'
+# 在 Finder 里看过帧目录就会留下 .DS_Store，它不是帧，也不是用户的原件。
+_IGNORED = {_MARKER, '.DS_Store'}
 _RESERVED = {'assets', 'renders', 'work', 'cache', 'sources', 'views'}
 
 
@@ -27,7 +29,7 @@ def _same_entries(before, after):
 def _sequence(folder, files):
     """文件名相同的照片也可能是原件。只替换由本命令生成、内容仍完整的帧序列。"""
     hashes = []
-    for index in range(len(files) - int(_MARKER in files)):
+    for index in range(len(files.keys() - _IGNORED)):
         frame = folder / f'{index:03d}.jpg'
         info = files.get(frame.name)
         if not info or not stat.S_ISREG(info.st_mode) or not info.st_size or info.st_nlink != 1:

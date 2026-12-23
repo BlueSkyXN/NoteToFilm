@@ -52,6 +52,17 @@ class HybridKitTests(unittest.TestCase):
                                width=160, height=90, force=True)
         self.assertEqual(again['frames'], 12)
         self.assertEqual(len(list(folder.glob('*.jpg'))), 12)
+        # 在 Finder 里打开过目录仍可重抽，用户放进来的文件仍会拦下。
+        (folder / '.DS_Store').write_bytes(b'finder')
+        again = extract_frames(self.project, select='s01.video', output='animation/film/media/s01', fps=4,
+                               width=160, height=90, force=True)
+        self.assertEqual((again['frames'], again['cleanup']['issues']), (8, []))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['.ntf-frames.json', *(f'{i:03d}.jpg' for i in range(8))])
+        (folder / 'notes.txt').write_bytes(b'mine')
+        with self.assertRaises(NTFError) as error:
+            extract_frames(self.project, select='s01.video', output='animation/film/media/s01', force=True)
+        self.assertEqual(error.exception.code, 'output_exists')
+        self.assertEqual((folder / 'notes.txt').read_bytes(), b'mine')
 
     def test_force_never_removes_sources_or_unowned_directories(self):
         root = self.project.root
