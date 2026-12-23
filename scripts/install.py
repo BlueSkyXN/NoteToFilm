@@ -93,7 +93,9 @@ def runtime_sources() -> list[Path]:
 
 
 def run_checked(args: list[str], label: str) -> str:
-    completed = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    # 子进程都是独立环境的 Python。-I 会忽略 PYTHONUTF8，需同时约定写端和读端的编码。
+    completed = subprocess.run([args[0], "-X", "utf8", *args[1:]], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               encoding="utf-8", errors="replace", check=False)
     if completed.returncode:
         # Do not echo package-index URLs or environment-derived connection strings.
         raise InstallError(f"{label}失败，退出码为 {completed.returncode}。")
@@ -135,7 +137,38 @@ def command_paths(runtime_dir: Path, bin_dir: Path | None, skills_dir: Path | No
     return command, shortcut
 
 
-def expose_command(command: Path, shortcut: Path | None) -> None:
+def windows_launcher(python: Path) -> bytes:
+    # 批处理文件逐行读取。先切换代码页，再读取含中文路径的行，结束时还原调用方的代码页。
+    path = str(python).replace("%", "%%")
+    return ("@setlocal DisableDelayedExpansion\r\n"
+            "@set \"_NTF_CP=\"\r\n"
+            "@for /f \"tokens=2 delims=:\" %%P in ('chcp') do @set \"_NTF_CP=%%P\"\r\n"
+            "@chcp 65001 >nul\r\n"
+            f'@"{path}" -I -X utf8 -m notetofilm_cli %*\r\n'
+            "@set \"_NTF_STATUS=%errorlevel%\"\r\n"
+            "@if defined _NTF_CP chcp %_NTF_CP% >nul\r\n"
+            "@exit /b %_NTF_STATUS%\r\n").encode("utf-8")
+
+
+def write_windows_shortcut(shortcut: Path, payload: bytes, previous: bytes | None) -> None:
+    if previous is None:
+        stream = shortcut.open("xb")
+        try:
+            with stream:
+                stream.write(payload)
+        except BaseException:
+            shortcut.unlink(missing_ok=True)
+            raise
+        return
+    with tempfile.TemporaryDirectory(prefix=".ntf-bin-", dir=shortcut.parent) as tmp:
+        staged = Path(tmp) / shortcut.name
+        staged.write_bytes(payload)
+        if shortcut.is_symlink() or not shortcut.is_file() or shortcut.read_bytes() != previous:
+            raise InstallError(f"升级期间命令发生变化，未覆盖 {shortcut}。请检查 --bin-dir。")
+        staged.replace(shortcut)
+
+
+def expose_command(command: Path, shortcut: Path | None, previous: bytes | None = None) -> None:
     if shortcut is None:
         return
     if not command.is_file():
@@ -145,14 +178,7 @@ def expose_command(command: Path, shortcut: Path | None) -> None:
     shortcut.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         # Windows 的普通用户可能没有创建符号链接的权限。
-        payload = command.read_bytes()
-        stream = shortcut.open("xb")
-        try:
-            with stream:
-                stream.write(payload)
-        except BaseException:
-            shortcut.unlink(missing_ok=True)
-            raise
+        write_windows_shortcut(shortcut, command.read_bytes(), previous)
     else:
         shortcut.symlink_to(command)
 
@@ -211,8 +237,8 @@ def update_runtime_code(runtime_dir: Path, command: Path, shortcut: Path | None)
         raise InstallError("已安装的 CLI 包缺失或指向符号链接，请检查 --runtime-dir 后用 --upgrade 完整升级。")
     if migrating and (os.path.lexists(purelib / MODULE) or any(purelib.glob(f"{MODULE}-*.dist-info"))):
         raise InstallError("旧环境中已有单独的 notetofilm-cli 安装，请先核对运行目录。")
-    manifest=json.loads((SOURCE_ROOT/'plugin.json').read_text())
-    project=tomllib.loads((SOURCE_ROOT/'pyproject.toml').read_text())['project']
+    manifest=json.loads((SOURCE_ROOT/'plugin.json').read_text(encoding='utf-8'))
+    project=tomllib.loads((SOURCE_ROOT/'pyproject.toml').read_text(encoding='utf-8'))['project']
     if manifest.get('name') != PLUGIN_NAME or project.get('name') != PLUGIN_NAME or project['version'] != manifest['version']:
         raise InstallError('请核对 pyproject.toml 和 plugin.json 中的 NoteToFilm CLI 名称与版本。')
     version=manifest['version']
@@ -286,6 +312,11 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         if not upgrade or not runtime_only or skills_dir is not None or with_audio or with_render or with_web:
             raise InstallError('请将 --code-only 与 --runtime-only --upgrade 一起使用，并移除 --skills-dir 和所有 --with-* 选项。')
         return {**update_runtime_code(runtime_dir, command, shortcut), **entry}
+    previous = None
+    if (os.name == "nt" and upgrade and shortcut is not None and shortcut != command
+            and shortcut.is_file() and command.is_file()):
+        # command_paths 已核对外部入口归属。安装结束时只允许替换这个版本。
+        previous = command.read_bytes()
     if sys.version_info < (3, 11):
         raise InstallError("请使用 Python 3.11 或更高版本运行安装器。")
     if not runtime_only and skills_dir is None:
@@ -304,7 +335,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
     if manifest.get("name") != PLUGIN_NAME:
         raise InstallError("请检查源码包中 plugin.json 的 name 字段，应为 notetofilm-cli。")
     version = manifest["version"]
-    extras = tomllib.loads((SOURCE_ROOT / 'pyproject.toml').read_text())['project'].get('optional-dependencies', {})
+    extras = tomllib.loads((SOURCE_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project'].get('optional-dependencies', {})
     dependencies = selected_dependencies(extras, with_audio=with_audio, with_render=with_render, with_web=with_web)
     sources = runtime_sources()
     targets = [(runtime_dir, RUNTIME_MARKER)]
@@ -333,8 +364,8 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         created.append(runtime_dir)
         env_dir = runtime_dir / "venv"
         venv.EnvBuilder(with_pip=bool(dependencies), symlinks=os.name != "nt").create(env_dir)
-        purelib = Path(run_checked([str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], "读取 NoteToFilm CLI 的独立 Python 环境"))
-        if not purelib.is_relative_to(runtime_dir):
+        purelib = Path(run_checked([str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], "读取 NoteToFilm CLI 的独立 Python 环境")).resolve()
+        if not purelib.is_relative_to(runtime_dir.resolve()):
             raise InstallError("Python 环境位于安装目录之外，请检查 --runtime-dir。")
         purelib.mkdir(parents=True, exist_ok=True)
         for source in sources:
@@ -344,7 +375,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
 
         command.parent.mkdir()
         if os.name == "nt":
-            command.write_text(f'@"{python}" -I -m notetofilm_cli %*\r\n', encoding="utf-8")
+            command.write_bytes(windows_launcher(python))
         else:
             command.write_text(f'#!/bin/sh\nexec {shlex.quote(str(python))} -I -m notetofilm_cli "$@"\n', encoding="utf-8")
             command.chmod(0o755)
@@ -365,8 +396,8 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
                    "runtime_only": runtime_only})
         # This checks the installed code, not the source checkout.
         run_checked([str(python), "-I", "-m", "notetofilm_cli", "--help"], "启动已安装的 NoteToFilm CLI")
-        expose_command(command, shortcut)
-    except Exception:
+        expose_command(command, shortcut, previous)
+    except BaseException:
         for target in reversed(created):
             if target.exists():
                 shutil.rmtree(target)
@@ -401,9 +432,9 @@ def main(argv: list[str] | None = None) -> int:
                          with_web=args.with_web, runtime_only=args.runtime_only, code_only=args.code_only,
                          bin_dir=absolute_path(args.bin_dir) if args.bin_dir else None)
     except (InstallError, OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "code": "installation_failed", "message": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "error", "code": "installation_failed", "message": str(exc)}, ensure_ascii=os.name == "nt" and not sys.stdout.isatty()))
         return 1
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=os.name == "nt" and not sys.stdout.isatty(), indent=2))
     return 0
 
 

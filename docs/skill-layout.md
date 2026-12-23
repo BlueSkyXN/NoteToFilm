@@ -56,14 +56,17 @@
 NoteToFilm/
 ├── .agents/skills/
 │   ├── notetofilm-workflow/       # 阶段路由与执行组织
+│   │   ├── references/{routing,dependencies}.md # 阶段选择、动作依赖与状态恢复
 │   │   ├── references/revision.md # 多版取舍、从交付版回到修改入口
 │   │   └── assets/handoff.template.md # 按需记录采用版本、工程入口和复查范围
 │   ├── notetofilm-prepare/        # 材料及来源
+│   │   └── references/{materials,examples}.md
 │   ├── notetofilm-direct/         # 方案与分镜
 │   │   ├── SKILL.md
 │   │   ├── assets/
 │   │   │   ├── design-brief.template.md  # 设计摘要、美术设定、段落卡、转场对、音画表与草图粗剪
-│   │   │   └── style-recipe.template.md  # 可复用的风格配方
+│   │   │   ├── style-recipe.template.md  # 可复用的风格配方
+│   │   │   └── shot-studies/      # 因果草图与 Pillow 制作源
 │   │   └── references/
 │   │       ├── purpose.md         # 从用途推出本片要达到的结果
 │   │       ├── ideas.md           # 复用、改编与新构思
@@ -78,6 +81,7 @@ NoteToFilm/
 │   │       ├── visual-language.md # 画风、动作、运镜和转场的总体原则
 │   │       ├── techniques/        # 手法卡：camera.md（C01–C14）、info-motion.md（M01–M16）、transitions.md（T01–T15）
 │   │       ├── shot-freedom.md    # 单镜约束、动作三状态和镜头覆盖
+│   │       ├── shot-studies.md    # 看因果草图，比较动作怎样表现判断和后果
 │   │       ├── examples.md        # 正式分镜字段示例
 │   │       ├── pitfalls.md        # 常见默认做法、修正与返工诊断
 │   │       ├── styles/            # 风格库：INDEX.md（分层地图与目录）与 49 个风格文件，按人物与场景、传统工艺、角色与小世界、影像、证据与拼贴、图形与讲解、界面与产品、抽象与质感分组
@@ -113,23 +117,9 @@ NoteToFilm/
 ├── scripts/sync_skill_references.py
 ├── scripts/build_binary.py       # 构建 dist/ntf
 └── runtime/notetofilm_cli/      # ntf 执行代码
-    ├── config.py                 # 路由解析与连接来源（环境变量、.env、Codex 配置）
-    ├── review_media.py          # 按原片时间导出短片、声音和整片代理
-    ├── anomalies.py             # 逐帧定位短暂变化和音轨中断
-    ├── project_check.py         # 只读检查工程、素材与合成清单
-    ├── trace.py                 # 从历史合成定位镜头与输入
-    ├── inspection.py             # inspect 媒体探测与 --scan
-    ├── motion.py / motion_render.py # 图层动效、关键帧与素材登记
-    ├── compose.py / timing.py    # 变速、转场与音画窗口
-    ├── loudness.py               # normalize 双遍响度
-    ├── sheet.py / review_sheet.py # sheet 常规联系表、事件和局部放大图
-    ├── changes.py / review_frames.py # 画面变化检测、显示时间和选帧解码
-    ├── compare.py                # compare 多画面并排、叠合与局部放大
-    ├── web_render.py             # web-render 网页动画逐帧渲染（data/text_hook.js 供文字检查）
-    └── review_server.py          # serve 可拖动审阅服务
 ```
 
-图中省略各技能共同的 `agents/openai.yaml` 以及 `references/runtime.md`、`project-format.md`、`commands.md`。这些引用随各技能分发，避免依赖相邻技能目录；源文件统一在 `shared/` 维护。
+图中省略各技能共同的 `agents/openai.yaml` 以及 `references/runtime.md`、`project-format.md`、`commands.md`。这些引用随各技能分发，避免依赖相邻技能目录；源文件统一在 `shared/` 维护。`runtime/` 各模块的职责见[工作原理](architecture.md#模块与媒体处理)。
 
 ## 玩法怎么分
 
@@ -175,7 +165,7 @@ NoteToFilm 当前形态是 CLI（`ntf`）加 Skill；Web 工作台暂不维护�
 | `scripts/package.py` | CLI 与 Skill 源码包 | 显式组件清单 |
 | `tests/cli/` | CLI、媒体与分发安装回归 | `scripts/check_cli.py` 严格入口 |
 
-CLI 与 Web 的 `app/` 相互独立。Web 保留现有服务、数据库及验证入口，当前不合并两套状态管理。路由配置使用 `configs/` 样例；地址与凭据来自环境变量、启动时读入的 `.env`（当前目录，其次源码根目录）或即时读取的 Codex 配置，详见[通道配置说明](company-protocols.md)。制作项目由用户指定目录管理。
+CLI 与 Web 的 `app/` 相互独立。Web 保留现有服务、数据库及验证入口，当前不合并两套状态管理。路由配置使用 `configs/` 样例；地址与凭据来自环境变量、`.env` 或 Codex 配置，读取顺序见[通道配置说明](company-protocols.md#地址与凭据的来源)。制作项目由用户指定目录管理。
 
 新增 CLI 命令时修改 `runtime/` 及对应测试；调整制作方法时修改相关 Skill；公共入口说明只修改 `shared/` 再同步。分发与安装验证会移走解压源码，再从独立入口完成真实合成，检查这些边界。
 

@@ -122,6 +122,35 @@ class WebRenderEntryTests(unittest.TestCase):
         self.assertEqual(_parse_ranges('1-2'), [(1.0, 2.0)])
         self.assertEqual(_parse_ranges(['6-7', '1-2', '1.5-2.5', '2.5-3', '6.5-6.8']), [(1.0, 3.0), (6.0, 7.0)])
 
+    def test_frame_ranges_cover_displayed_frames_once_and_exclude_end(self):
+        spans = web_render._frame_spans
+        self.assertEqual(spans([(.01, .02)], 30, 60), [(0, 1)])
+        self.assertEqual(spans([(0, .01), (.02, .05), (1.99, 3)], 30, 60), [(0, 2), (59, 60)])
+        self.assertEqual(spans([(.1 + .2, .6)], 10, 20), [(3, 6)])
+        self.assertEqual(spans([(1.001, 2.002)], 30000 / 1001, 90), [(30, 60)])
+        with self.assertRaises(NTFError):
+            spans([(2, 3)], 30, 60)
+
+    def test_media_pipe_reports_decoder_exit_and_keeps_original_page_error(self):
+        args = [sys.executable, '-c', 'import sys; sys.stderr.write("x"*131072+"end"); sys.exit(7)']
+        with self.assertRaises(NTFError) as error:
+            with web_render._media_pipe(args, encode=False) as pipe:
+                self.assertEqual(pipe.read(), b'')
+        self.assertTrue(error.exception.details['stderr'].endswith('end'))
+        self.assertTrue(pipe.closed)
+        original = NTFError('web_page_error', 'frame failed')
+        with mock.patch.object(web_render.subprocess, 'Popen') as popen:
+            process = popen.return_value
+            process.poll.return_value = None
+            process.stdin.close.side_effect = BrokenPipeError()
+            with self.assertRaises(NTFError) as error:
+                with web_render._media_pipe(['ffmpeg'], encode=True):
+                    raise original
+            self.assertIs(error.exception, original)
+            process.kill.assert_called_once()
+            process.wait.assert_called_once()
+            process.stdin.close.assert_called_once()
+
     def test_scan_spans_merge_consecutive_samples(self):
         hits = {('CUT', 'title'): [[1.0, [0, 0, 1, 1], 'a.png'], [1.25, [0, 0, 1, 1], None], [1.5, [0, 0, 1, 1], None],
                                    [4.0, [0, 0, 1, 1], 'b.png']],
@@ -202,6 +231,42 @@ class WebRenderEntryTests(unittest.TestCase):
         self.assertEqual((result['samples'], result['ranges']), (4, [[0.0, 0.5], [1.5, 2.0]]))
         self.assertNotIn('range', result)
         self.assertEqual([(s['start_seconds'], s['end_seconds']) for s in result['spans']], [(0.0, .25), (1.5, 1.75)])
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_patch_requires_matching_frame_clock_and_repaints_subframe_ranges(self):
+        session = self.fake_session(png_for_time=lambda t: self.png((10, 20, 240)))
+        options = dict(scene_id='s01', width=160, height=90, fps=30)
+        with mock.patch.object(web_render, '_Session', session):
+            full = web_render.web_render(self.project, 'animation/s01', **options)
+            old = self.project.state
+            for changes in ({'fps': 24}, {'fps': 60}, {'duration': 59/30}, {'duration': 61/30}):
+                with self.subTest(changes=changes), self.assertRaises(NTFError) as error:
+                    web_render.web_render(self.project, 'animation/s01', time_range='.5-1', **{**options, **changes})
+                self.assertEqual(error.exception.code, 'web_patch_base')
+                self.assertEqual(self.project.state, old)
+        session = self.fake_session(png_for_time=lambda t: self.png((240, 0, 10)))
+        with mock.patch.object(web_render, '_Session', session):
+            result = web_render.web_render(self.project, 'animation/s01', time_range=['0.01-0.02', '0.025-0.03'], **options)
+        self.assertEqual((result['base_asset_id'], result['frames_rendered']), (full['asset_id'], 1))
+        raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(self.project.path(result['path'])),
+                                       '-frames:v', '2', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], timeout=20)
+        self.assertGreater(raw[0], 200)
+        self.assertGreater(raw[160 * 90 * 3 + 2], 200)
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_patch_rejects_modified_base_with_the_same_video_settings(self):
+        options = dict(scene_id='s01', width=160, height=90, fps=10)
+        session = self.fake_session(png_for_time=lambda t: self.png((0, 0, 255)))
+        with mock.patch.object(web_render, '_Session', session):
+            full = web_render.web_render(self.project, 'animation/s01', **options)
+            old = self.project.state
+            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=green:s=160x90:r=10:d=2',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(self.project.path(full['path']))],
+                           check=True, timeout=20)
+            with self.assertRaises(NTFError) as error:
+                web_render.web_render(self.project, 'animation/s01', time_range='.5-1', **options)
+            self.assertEqual(error.exception.code, 'asset_modified')
+            self.assertEqual(self.project.state, old)
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
     def test_several_ranges_are_patched_in_one_encode(self):

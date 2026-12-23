@@ -89,6 +89,36 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(report["changed"][1]["values"]["subtitles"]["before"][0]["text"], "first")
         self.assertTrue(report["from"]["verified_snapshot"])
 
+    def test_storyboard_preserves_native_captions_and_tail_like_a_direct_manifest(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=96x64:r=10:d=0.6",
+                        "-f", "lavfi", "-i", "sine=duration=0.6", "-c:v", "libx264", "-c:a", "aac",
+                        str(self.root / "clip.mp4")], check=True, timeout=30)
+        document = self.project.document
+        document["output"] = self.manifest["output"]
+        atomic_json(self.root / "project.json", document)
+        scene = {"id": "a", "audio_policy": "native", "native_subtitles_path": "words.srt", "tail_seconds": .5,
+                 "visuals": [{"path": "clip.mp4", "hold": True}]}
+        self.scenes[:] = [scene]
+        direct = self.compose(render=True)
+        self.project.put_storyboard([scene])
+        plan = make_plan(self.project)
+        save_plan(self.project, plan)
+        result = run(self.project, action_id="film.compose")
+        self.assertTrue(result["complete"], result["executed"])
+        state = self.project.state
+        actual = state["renders"][state["actions"]["film.compose"]["render"]]
+        self.assertAlmostEqual(actual["duration_seconds"], 1.1, places=3)
+        self.assertEqual(actual["duration_seconds"], direct["duration_seconds"])
+        self.assertEqual((self.root / actual["native_subtitles_path"]).read_bytes(),
+                         (self.root / direct["native_subtitles_path"]).read_bytes())
+        self.assertEqual(self.cli("check", "--portable")["issues"], [])
+
+        del scene["tail_seconds"], scene["native_subtitles_path"]
+        self.project.put_storyboard([scene])
+        resolved = action_request(self.project, plan["actions"][-1])["manifest"]["scenes"][0]
+        self.assertEqual(resolved["tail_seconds"], 0)
+        self.assertIsNone(resolved["native_subtitles_path"])
+
     def test_diff_separates_shifted_captions_and_transition_neighbors(self):
         self.scenes[2]["transition"] = {"type": "fade", "duration_seconds": .1}
         self.scenes[2]["text_overlays"] = [{"text": "fixed"}]

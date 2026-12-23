@@ -173,6 +173,23 @@ class ProjectCheckTests(unittest.TestCase):
         self.assertEqual({i["path"] for i in report["issues"]},
                          {"defaults", "output", "scenes[0].duration_seconds", "scenes[0].native_volume"})
 
+    def test_null_tail_matches_omitted_tail_in_storyboard_and_manifest(self):
+        scene = {"id": "a", "audio_policy": "silent",
+                 "visuals": [{"selection": "lead", "duration_seconds": 1, "hold": True}]}
+        for values, duration in (({}, 1), ({"tail_seconds": None}, 1), ({"tail_seconds": .5}, 1.5)):
+            with self.subTest(values=values):
+                self.project.put_storyboard([{**scene, **values}])
+                plan = make_plan(self.project)
+                save_plan(self.project, plan)
+                self.assertTrue(self.check()["verification"]["passed"])
+                manifest = plan["actions"][-1]["request"]["manifest"]
+                result = compose_project(self.project, manifest, render=False)
+                self.assertEqual(result["duration_seconds"], duration)
+                self.assertEqual(self.check({"scenes": [{**scene, **values}]})["manifest"]["duration_seconds"], duration)
+        for invalid in (-1, False, ""):
+            self.project.put_storyboard([{**scene, "tail_seconds": invalid}])
+            self.assertIn("scenes[0].tail_seconds", {i["path"] for i in self.check(passed=False)["issues"]})
+
     def test_manifest_resolves_storyboard_values_before_timing(self):
         self.project.put_storyboard([{"id": "a", "canvas_width": 640}])
         self.manifest["output"]["width"] = {"storyboard_ref": {"scene_id": "a", "field": "canvas_width"}}

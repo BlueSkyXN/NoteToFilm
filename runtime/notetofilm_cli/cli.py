@@ -261,7 +261,7 @@ def parser():
     frames.add_argument('--width', type=int, help='帧宽，默认项目画幅')
     frames.add_argument('--height', type=int, help='帧高，默认项目画幅')
     frames.add_argument('--jpeg-quality', type=int, default=3, help='JPEG 质量 2–31，越小越好，默认 3')
-    frames.add_argument('--force', action='store_true', help='目录已有帧时用新素材替换')
+    frames.add_argument('--force', action='store_true', help='只替换本命令生成且校验完整的帧目录')
     sheet = commands.add_parser('sheet', help='按时间、画面变化或指定事件生成联系表和局部对照图')
     sheet.add_argument('file')
     sheet.add_argument('--output', required=True)
@@ -314,7 +314,7 @@ def parser():
 
 
 def add_request(project, payload):
-    from .workflow import save_plan
+    from .workflow import add_request_action
     if not isinstance(payload, dict) or "request" in payload:
         raise NTFError("request_format", "Use a flat request object with kind, mode, prompt and optional references.")
     request = dict(payload)
@@ -326,32 +326,12 @@ def add_request(project, payload):
     for name in ("scene_id", "selection_slot", "select_index"):
         if name in request:
             action[name] = request.pop(name)
-    plan = project.plan
-    index = next((i for i, a in enumerate(plan["actions"]) if a["id"] == aid), None)
-    if index is not None:
-        # A request that failed local checks (an invalid size, say) never reached the provider: the same ID can be
-        # requested again with the fix. Anything sent, still planned or with results keeps its record.
-        record = project.state["actions"].get(aid, {})
-        attempts = [project.state["attempts"].get(t, {}) for t in record.get("attempts", [])]
-        never_sent = (record.get("status") == "failed" and attempts and not record.get("outputs")
-                      and not any(a.get("submission_started") or a.get("job") for a in attempts))
-        if not never_sent:
-            raise NTFError("action_exists", "Action already exists. Edit its plan and use ntf run --action; use --force for an intentional new version.")
-        plan["actions"][index] = action
-        with project.transaction() as state:
-            entry = state["actions"].setdefault(aid, {"attempts": [], "outputs": []})
-            entry["status"] = "pending"
-            for key in ("error", "blocked_reason"):
-                entry.pop(key, None)
-    else:
-        plan["actions"].append(action)
-    save_plan(project, plan)
-    return aid
+    return add_request_action(project, action)
 
 
 def dispatch(args):
     from .config import default_config, list_routes, load_config, connection_environment
-    from .runner import compose_project, run
+    from .runner import compose_project, run, validate_wait_seconds
     from .workflow import make_plan, save_plan, status
     if args.command == "init":
         project = init_project(args.project, args.title)
@@ -578,8 +558,9 @@ def dispatch(args):
         request = read_json(args.request)
         if isinstance(request, dict) and request.get("kind") not in ("image", "video"):
             raise NTFError("request_kind", "generate accepts image or video; use ntf audio for speech.")
-        aid = add_request(project, request)
+        validate_wait_seconds(args.wait_seconds)
         with connection_environment(load_config(args.config), args.connections_file) as config:
+            aid = add_request(project, request)
             return run(project, config, aid, args.wait_seconds)
     if args.command == "audio":
         request = {"kind": "audio", "text": args.text, "voice": args.voice,
@@ -633,12 +614,15 @@ def main(argv=None):
         from .config import load_env_files
         load_env_files()
         result = dispatch(args)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        # Windows 下管道可能沿用无法表示中文工程名的本地代码页。
+        escape = sys.platform == "win32" and not sys.stdout.isatty() and sys.stdout.encoding != "utf-8"
+        print(json.dumps(result, ensure_ascii=escape, indent=2))
         if result.get('verification',{}).get('passed') is False:
             return 2
         return 2 if any(x.get("error") or x.get("status") in ("failed", "unknown", "interrupted") for x in result.get("executed", [])) else 0
     except NTFError as exc:
-        print(json.dumps({"error": exc.as_dict()}, ensure_ascii=False), file=sys.stderr)
+        escape = sys.platform == "win32" and not sys.stderr.isatty() and sys.stderr.encoding != "utf-8"
+        print(json.dumps({"error": exc.as_dict()}, ensure_ascii=escape), file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
         print(json.dumps({"error": {"code": "local_operation_failed", "message": "Cannot read or write a local input.",

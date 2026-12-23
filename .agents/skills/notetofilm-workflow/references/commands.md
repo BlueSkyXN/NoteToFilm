@@ -91,9 +91,9 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `run --kind audio|image|video|compose`选择阶段；`--scene ID`可重复，使用固定ID。`--submit-only`只启动待执行动作，跳过已有远端任务；`--poll-only`只查询或下载已有任务，不能与retry/force并用。`--max-new-actions N`限制本次创建的动作数；`--stop-on-error`在失败或结果不明后停止本批。恢复始终使用已记录的原任务。
 
-`run` 的等待时间仅控制当前一次等待，未取得文件时继续查询已有动作，不新建相同任务。提交超时且结果不明时，保留动作与请求信息；只有明确决定重发时才使用 `--retry`，不要把它当成循环轮询参数。
+`run` 和 `generate` 的 `--wait-seconds` 使用有限的非负秒数，仅控制本次等待。未取得文件时继续查询已有动作，不新建相同任务。提交超时且结果不明时，保留动作与请求信息；只有明确决定重发时才使用 `--retry`，不要把它当成循环轮询参数。
 
-`generate` 的请求是扁平 JSON，包含 `kind`（`image` 或 `video`）、`route`、`mode`、`prompt` 及实际需要的参考和参数；不嵌套 `request`。可指定 `action_id`、`selection_slot` 和 `select_index`。同一 action_id 已存在时继续 `run`，不要再次 `generate`。
+`generate` 的请求是扁平 JSON，包含 `kind`（`image` 或 `video`）、`route`、`mode`、`prompt` 及实际需要的参考和参数；不嵌套 `request`。可指定 `action_id`、`selection_slot` 和 `select_index`。已有动作通常用 `run` 继续。仅当原动作失败、所有尝试都能确认没有发出且没有结果时，才可修正请求后用同一 `action_id` 和同一 `kind` 再次 `generate`。新增或替换动作前，命令先检查等待时间、加载配置、绑定指定的连接并校验计划。上述步骤失败时，原计划和失败记录保持不变。
 
 ## 设置、计划和时长 · settings、storyboard、plan、timing
 
@@ -151,6 +151,8 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `trace` 只读历史记录。先核对 `rendered`、`video.path` 和 `video.exists`，明确该版 ID。预排有时间表但没有编码视频。另行后期的最终文件需要自己的对应表。
 
+跨系统移交后，`trace` 和 `diff` 按输入快照中的工程相对路径找文件，允许历史时间表保留原机器的 Windows 或 POSIX 绝对路径。制作输入仍应使用工程相对路径。`check --portable` 会报告需要调整的绝对路径。
+
 - `--render ID` 列出镜头窗口。`inputs` 指向当时的输入快照。若有 `edit_manifest`，它指向当时传给 `compose` 的项目内清单，当前内容可能已经变了。
 - `--scene` 与 `--at` 二选一，均需指定版本。前者列整镜，后者按该版秒数选画面、旁白、背景声和叠字，含起点、不含终点，重叠转场可命中两镜。窗口用全片秒数，`trim_start` 和 `source_end_seconds` 用素材秒数。字幕文件按镜头列出，具体哪句在显示需对照时间表。
 - `exists` 只查当前位置是否有文件，`sha256` 来自合成时的记录。`inputs.exists` 为假时只返回镜头窗口。登记素材可能附带页面、配乐脚本或请求文件位置。只按路径引用时，`source.matched_asset_id` 表示当前登记表里路径和摘要唯一吻合的候选。`source_project`、`source_scene` 取自快照中同 ID 分镜的可选字段，只作追查线索。跨项目来源和页面内部引用要继续查源文件。`status` 用于查看当前任务进度。
@@ -179,9 +181,15 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `motion` 使用图层与关键帧清单，输出无声视频并登记到 `motion.<scene_id>`。`--select-prefix` 改采用前缀；`--stage picture` 生成 `<prefix>.<id>.picture` 净画面，`--stage annotate` 复用该采用位置并添加 draw 图层。相同输入可复用，`--force` 另生成新素材。`--plan-only` 不生成媒体，`--preview-only` 只输出缩小 JPEG；详细字段在 compose Skill 的 motion 说明。
 
-`frames` 把一个采用位（`--select`）或素材（`--asset`）的视频按 `--fps`（默认 24）抽成 `000.jpg` 起编号的 JPEG，默认缩放到项目画幅，写进项目内的空目录；已有帧时加 `--force` 替换。返回的 `frames` 和 `fps` 填进代码动画骨架 `clips.js` 的片段库，页面按 `floor(秒 × fps)` 取帧。
+`frames` 把一个采用位（`--select`）或素材（`--asset`）的视频按 `--fps`（默认 24）抽成 `000.jpg` 起编号的 JPEG。默认缩放到项目画幅，可设 `--width`、`--height` 和 `--jpeg-quality`（2–31，默认 3，越小越好）。返回的 `frames` 和 `fps` 填进代码动画骨架 `clips.js` 的片段库，页面按 `floor(秒 × fps)` 取帧。
 
-`web-render` 打开项目内提供 `window.render(t, frame)` 的页面，按项目画幅和帧率逐帧截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）；时长默认读页面的 `window.DUR`。需要异步加载的入口应先同步设置 `window.READY = false`，再提供 `window.render`，资源就绪后设置为 `true`。入口未声明 READY 时，提供 render 即可截图。`--preview-time` 可重复，只输出静帧，并按另一种渲染顺序比对画面是否只由时间决定；加 `--text-check` 时报告文字出界、重叠和过小并输出标注图，`counts` 按类型计数；项目把字幕烧进画面（`subtitles_mode: burn`）时，另报落进字幕区的文字（`SUBTITLE`），字幕区按项目的字幕字号和渲染方式算单行字幕的位置，略往上多留一点，结果里的 `subtitle_band` 给出这块区域；字幕区按整行宽度算，而字幕居中、通常较短，画面两侧角落的标注常被报出却碰不到字幕，看标注图判断；字幕折成两行时实际更高，文字只有底板贴着字幕时不报，该镜关了字幕或那几秒没有旁白时可以忽略；整段落在画外的字不报，页面把上下文的 `ntfDecorative` 设为 true 期间画的字不记录（骨架 `kit.js` 的 `decorative()`）。`--text-scan 间隔秒数` 按间隔对整片做同样的检查（加 `--range 开始-结束` 只扫这一段，可重复），不出静帧，只给每处问题第一次出现时的标注图；同一处问题在相邻取样里接连出现时并成一个区间，`spans` 列出类型、文字、起止秒数和取样次数：只在一次取样里出现的多半是镜头移动途中经过，连续几次都在的是停住时就有的问题。渲染可加 `--dpr`（超采样，1–3）、`--subframes`（子帧运动模糊，1–8，`--shutter` 调快门比例）和 `--grain`（编码时叠加颗粒，0–40）。页面目录内容与参数不变时复用已有素材，`--force` 另生成新版本。不配 `--preview-time` 或 `--text-scan` 时，`--range 开始-结束` 只重渲这一段的帧，其余帧从当前采用位（`web.<scene>` 或 `--select`）里同一页面的整片解码，一起重新编码成新素材并采用，返回 `patched`、`frames_rendered` 和 `base_asset_id`。`--range` 可重复，几处修改一次写全，整片只重新编码一遍；重叠或相接的区间先合并，一段时返回和素材记录用 `range`，多段时用 `ranges`；画幅或时长与那支整片不一致（旁白或时间表改过）时拒绝，要整支重渲；`--dpr`、`--subframes`、`--shutter` 须与那支整片相同，不同时拒绝并列出原值（没有记录这三项的较早整片不作比较）。整片渲染时加过 `--grain` 的，局部重渲只给新渲的帧补上同样的颗粒，命令里不另加 `--grain`。需要 Playwright（web 可选依赖）和 Chromium 或本机 Chrome，局部重渲另需 Pillow（render 可选依赖）；页面写法在 compose Skill 的代码动画说明。
+每段用项目内独立的空目录，例如 `--output animation/film/media/s01`。避开项目根、源视频所在目录及 `assets/`、`sources/`、`work/`、`renders/`、`cache/`、`views/` 等托管目录。保留目录中的 `.ntf-frames.json` 校验记录。重抽时加 `--force`，新帧抽取成功后才替换原序列。
+
+旧目录缺少记录、混有其他文件、帧被改动或登记成素材、已知清单或历史版本引用了帧、引用记录无法读取时，请换空目录并更新页面引用。脚本动态加载的文件和工程外引用另行核对。替换成功后若 `cleanup.issues` 非空，新帧已可用，旧目录的残留文件见 `cleanup.backup`。核对残留内容即可，无需再次抽帧。
+
+`web-render` 打开项目内提供 `window.render(t, frame)` 的页面，按项目画幅和帧率逐帧截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）；时长默认读页面的 `window.DUR`。需要异步加载的入口应先同步设置 `window.READY = false`，再提供 `window.render`，资源就绪后设置为 `true`。入口未声明 READY 时，提供 render 即可截图。`--preview-time` 可重复，只输出静帧，并按另一种渲染顺序比对画面是否只由时间决定；加 `--text-check` 时报告文字出界、重叠和过小并输出标注图，`counts` 按类型计数；项目把字幕烧进画面（`subtitles_mode: burn`）时，另报落进字幕区的文字（`SUBTITLE`），字幕区按项目的字幕字号和渲染方式算单行字幕的位置，略往上多留一点，结果里的 `subtitle_band` 给出这块区域；字幕区按整行宽度算，而字幕居中、通常较短，画面两侧角落的标注常被报出却碰不到字幕，看标注图判断；字幕折成两行时实际更高，文字只有底板贴着字幕时不报，该镜关了字幕或那几秒没有旁白时可以忽略；整段落在画外的字不报，页面把上下文的 `ntfDecorative` 设为 true 期间画的字不记录（骨架 `kit.js` 的 `decorative()`）。`--text-scan 间隔秒数` 按间隔对整片做同样的检查（加 `--range 开始-结束` 只扫这一段，可重复），不出静帧，只给每处问题第一次出现时的标注图；同一处问题在相邻取样里接连出现时并成一个区间，`spans` 列出类型、文字、起止秒数和取样次数：只在一次取样里出现的多半是镜头移动途中经过，连续几次都在的是停住时就有的问题。渲染可加 `--dpr`（超采样，1–3）、`--subframes`（子帧运动模糊，1–8，`--shutter` 调快门比例）和 `--grain`（编码时叠加颗粒，0–40）。页面目录内容与参数不变时复用已有素材，`--force` 另生成新版本。
+
+不配 `--preview-time` 或 `--text-scan` 时，`--range 开始-结束` 重绘显示时间与指定区间相交的帧（含起点，不含终点），其余帧从当前采用位（`web.<scene>` 或 `--select`）里同一页面的整片解码，一起重新编码成新素材并采用，返回 `patched`、`frames_rendered` 和 `base_asset_id`。`--range` 可重复，几处修改一次写全，整片只重新编码一遍；重叠或相接的区间先合并，多段命中同一帧只重绘一次，一段时返回和素材记录用 `range`，多段时用 `ranges`；画幅、帧率或时长与那支整片不一致（旁白或时间表改过）时拒绝，要整支重渲；`--dpr`、`--subframes`、`--shutter` 须与那支整片相同，不同时拒绝并列出原值（没有记录这三项的较早整片不作比较）。整片渲染时加过 `--grain` 的，局部重渲只给新渲的帧补上同样的颗粒，命令里不另加 `--grain`。需要 Playwright（web 可选依赖）和 Chromium 或本机 Chrome，局部重渲另需 Pillow（render 可选依赖）；页面写法在 compose Skill 的代码动画说明。
 
 `web-render` 调用 `render(t, frame)`：`frame.time` 是这一帧的名义时刻，`frame.fps` 是帧率。开 `--subframes` 时各子帧的 `t` 围绕 `frame.time` 前后取样，页面按 `frame.time` 选镜头、镜头内的运动用 `t`，硬切处就不会混出一帧叠影；只接受 `t` 的旧页面照常工作。
 

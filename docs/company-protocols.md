@@ -6,7 +6,7 @@
 
 1. 选一份起点：`configs/cpa-uniapi.example.json` 是已确认的样例（生图走 CPA，视频走 UniAPI）；接入其他网关时用 `ntf config-init routes.json` 生成七条待配置路由。
 2. 按网关的接口约定填写每条路由的 `adapter`、`model`、认证方式和能力。认证只写环境变量名；没有确认的能力保持 `unknown`，请求会在发出前被拒绝。
-3. 提供地址和密钥。在 `.env` 按行写 `NAME=value`，变量名以路由配置为准，样例中视频为 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`。`ntf` 先读运行命令的当前目录下的 `.env`，再读源码根目录的 `.env`（已被 git 忽略）；用安装器装出的 `ntf` 时只读当前目录，或用 `NTF_ENV_FILE` 指定文件。生图连接写了 `"codex_provider": "selected"` 时直接读取 Codex 当前 provider，不需要写进 `.env`。
+3. 提供地址和密钥。在 `.env` 按行写 `NAME=value`，变量名以路由配置为准，样例中视频为 `NTF_UNIAPI_BASE_URL`、`NTF_UNIAPI_API_KEY`。从源码运行时，`.env` 放在仓库根目录（已被 git 忽略）；用安装器装出的 `ntf` 时放在运行命令的目录，或用 `NTF_ENV_FILE` 指定文件。有多份 `.env` 时的先后见[地址与凭据的来源](#地址与凭据的来源)。生图连接写了 `"codex_provider": "selected"` 时直接读取 Codex 当前 provider，不需要写进 `.env`。
 4. 核对来源：`ntf routes --config FILE`，每条要用的路由 `connection_source` 与 `credential` 都不应为 `missing`。这一步不发请求。
 5. 小额实测：用最小参数（如视频 480p、4 秒）执行一次 `ntf generate PROJECT --request FILE --config FILE`，会产生费用。结果记入该路由的 `capabilities.evidence`，未测的参数组合注明未测。
 

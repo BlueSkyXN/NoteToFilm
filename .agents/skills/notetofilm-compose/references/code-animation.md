@@ -72,7 +72,7 @@
 以下示例用视频表现人物和物件的动作，用代码做叠字、图解和整屏转场。骨架里的 [hybrid.html](../assets/code-animation/hybrid.html) 和 [hybrid.js](../assets/code-animation/hybrid.js) 演示四镜如何衔接。推车上的包裹引出货架，镜头下移进入图解，最后由掠过的取件单接到顾客取件。
 
 1. **时间**：配音后 `ntf timing PROJECT --apply --js animation/film/film-timing.js`。字和动作写在 `W('镜头', '词')` 或 `P('镜头', '短语')` 上。
-2. **片段**：生成并选好片段后，`ntf frames PROJECT --select s05.video --output animation/film/media/s05`，把返回的 `frames`、`fps` 填进 `clipLibrary`。帧按需加载、最近用过的留在缓存里，片段多也不会撑满内存；取不到的帧会让渲染停下，片段到齐再渲。
+2. **片段**：生成并选好片段后，`ntf frames PROJECT --select s05.video --output animation/film/media/s05`，把返回的 `frames`、`fps` 填进 `clipLibrary`。每段用独立的帧目录，保留 `.ntf-frames.json`。用 `--force` 重抽前核对采用位，旧目录没有校验记录、有手改内容或有帧被其他版本引用时换空目录，更新片段库路径。新帧已生成但清理有提示时，查看 `cleanup.backup` 中的残留文件。帧按需加载，取不到的帧会让渲染停下。
 3. **镜头表**：`SHOTS` 是 `[开始秒, 绘制函数]`，`render(t, frame)` 里用 `shotAt(SHOTS, t, frame)` 选镜头。它按 `frame.time` 选，开 `--subframes` 时硬切处不混帧。
 4. **叠字对齐素材**：`clips.play()` 返回这一帧的取景，`overlay(取景, () => …)` 里按素材像素画，字贴在素材里的东西上、随推拉一起动。坐标先在原尺寸帧上画网格量出来；只对机位固定的片段直接成立，镜头在动的片段量几个关键帧再插值，或换固定机位的片段。
 5. **转场示例**　[transitions.js](../assets/code-animation/transitions.js) 提供 `whipPan`（横甩，约 0.24 秒）、`pushThrough`（上下穿越，约 0.34 秒）、`wipeBy`（遮挡物掠过，约 0.6 秒）。跨剪点过渡时，前后两镜共用 `across(t, 剪点, 时长)` 的进度。按衔接需要选用。
@@ -124,7 +124,7 @@ ntf web-render PROJECT --page animation/demo/hybrid.html --scene demo --subframe
 2. 文字扫描可用 `ntf web-render PROJECT --page animation/film --scene film --text-scan 0.25`。示例每 0.25 秒取样一次，按动作速度调整。运镜或版面变化时，可先扫描受影响区间。读取顶层 `counts` 和 `spans`，缺字段时报告结果不完整。单次提示可能是转场，持续提示优先复查。用标注图和最终画面核对，见[检查结果的读法](review/focus.md)。
 3. 渲染：去掉 `--preview-time`，逐帧调用 `render(t, frame)`（`frame.time` 是这一帧的名义时刻），按项目画幅和帧率截图并编码为无声视频，登记后采用到 `web.<scene>`（`--select` 可改）。时长默认读页面的 `window.DUR`，也可用 `--duration` 指定。页面目录内的文件和渲染参数不变时复用已有素材，`--force` 另生成新版本。
    质感参数：`--dpr 2` 超采样后缩回项目画幅，细线和小字更干净，渲染约慢 3 倍；`--subframes 4` 每帧平均 4 个子帧得到运动模糊（`--shutter` 调快门比例，默认 0.5），渲染时间乘以子帧数；`--grain 4–8` 在编码时叠加随时间变化的颗粒，不在页面里逐帧画噪点；颗粒会让文件大幅变大，使用前看 [motion-craft.md](motion-craft.md) 第 9 节。
-   试改可用 `--subframes 1` 或 `2`，需要更平滑的运动模糊时可试 `4`。改动局限在原时间表的几个区间时，可重复传 `--range 开始-结束`，只补绘这些区间，整片仍需重新编码。局部重渲需要 Pillow，画幅、时长和 `--dpr`、`--subframes`、`--shutter` 要与已采用版本一致。配音变化影响后续时点时，重新计算受影响的窗口，必要时整段重渲。
+   试改可用 `--subframes 1` 或 `2`，需要更平滑的运动模糊时可试 `4`。改动局限在原时间表的几个区间时，可重复传 `--range 开始-结束`。起点落在一帧中间时会补绘这一帧，相邻区间命中同一帧只画一次，整片仍需重新编码。局部重渲需要 Pillow，画幅、帧率、时长和 `--dpr`、`--subframes`、`--shutter` 要与已采用版本一致。底片发生改动时，恢复登记的原文件或整支重渲。配音变化影响后续时点时，重新计算受影响的窗口，必要时整段重渲。
 4. 合成清单按 `{"selection": "web.s02"}` 引用。
 5. 在成片上核对关键变化的时点。检查文字裁切或重叠时看清晰原帧，需要并排比较多个时刻时可用 `ntf sheet`。
 

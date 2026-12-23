@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import stat
 
@@ -116,7 +116,7 @@ def _inventory(root):
     return files, skipped
 
 
-def _references(root, files, state, skipped):
+def _references(root, files, state, skipped, *, frame_prefix=None):
     """只读工程记录和编辑清单，保留直接引用、历史输入和链接指向的文件。"""
     references = set()
     invalid = []
@@ -137,9 +137,19 @@ def _references(root, files, state, skipped):
         elif isinstance(value, list):
             for child in value:
                 visit(child)
-        elif isinstance(value, str) and ("renders" in value.casefold() or "cache" in value.casefold()):
+        elif isinstance(value, str) and (frame_prefix or "renders" in value.casefold() or "cache" in value.casefold()):
+            if frame_prefix and "/" not in value and "\\" not in value:
+                return
             # 绝对路径可能来自搬家前的工程。
             normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
+            if frame_prefix:
+                if normal.startswith(frame_prefix):
+                    references.add(normal)
+                elif normal.startswith("/") or PureWindowsPath(normal).is_absolute():
+                    start = normal.rfind("/" + frame_prefix)
+                    if start >= 0:
+                        references.add(normal[start + 1:])
+                return
             for prefix in ("renders/", POOL.as_posix() + "/"):
                 start = normal.rfind(prefix)
                 if start >= 0:
@@ -181,6 +191,18 @@ def _references(root, files, state, skipped):
             if isinstance(manifest_path, str) and (manifest_path in files or manifest_path in skipped):
                 documents.add(manifest_path)
     return references, sorted(invalid)
+
+
+def require_unused_frame_directory(project, directory):
+    """帧可能未经素材登记，直接经分镜、编辑清单或历史快照进入合成。"""
+    files, skipped, state = _read_project(project)
+    prefix = directory.relative_to(project.root).as_posix().casefold() + "/"
+    references, invalid = _references(project.root, files, state, skipped, frame_prefix=prefix)
+    candidates = {name.casefold() for name in files if name.casefold().startswith(prefix)}
+    used = sorted(references & (candidates | {prefix[:-1]}))
+    if used or invalid:
+        raise NTFError("output_input_collision", "目录中有工程引用，或无法核对全部记录。请换一个空目录抽帧。",
+                       {"references": used[:10], "unreadable_records": invalid[:10]})
 
 
 def _render_files(project, renders, rid, files):

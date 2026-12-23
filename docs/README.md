@@ -13,6 +13,7 @@
 | 命令报错了 | [常见错误与处理](troubleshooting.md) |
 | 改代码、加命令、发版 | [开发与发版](development.md) |
 | 改 Skill、新增设计方法 | [技能布局](skill-layout.md) |
+| 拿公开题目试做，复查 Skill 改动 | [试做材料与委托](skill-exercise.md)，评审依据见[技能布局](skill-layout.md#用具体请求复查改动) |
 | 看版本变化 | [更新记录](../CHANGELOG.md) |
 | 看许可与第三方来源 | [LICENSE](../LICENSE)、[第三方参考与许可](../THIRD_PARTY_NOTICES.md) |
 
