@@ -4,13 +4,18 @@
 
 ## 1. 安装并检查
 
-按[安装说明](../README.md#开始使用-ntf)选择独立安装或可编辑安装。下面的 `ntf` 可换成安装器返回的 `ntf_command`，也可在装有该包的环境中换成 `python -m notetofilm_cli`。本例会用到配音、图文和网页动画，先检查所需依赖。
+按[安装说明](../README.md#开始使用-ntf)选择独立安装或可编辑安装。本例会用到配音、图文和网页动画，三组可选依赖都要装：
+
+- **安装器**：加 `--with-audio --with-render --with-web`。
+- **源码环境**：激活虚拟环境后，在仓库根目录执行 `python -m pip install -e '.[audio,render,web]'`。
+
+另需 FFmpeg 和 ffprobe。网页动画需要 Playwright 的 Chromium 或本机 Google Chrome，两者都没有时用装好依赖的 Python 执行 `python -m playwright install chromium`。装好后检查：
 
 ```bash
 ntf install-info --require-audio --require-render --require-web
 ```
 
-还需要 FFmpeg、ffprobe。第 2 节的代码动画渲染另需 `web` 可选依赖（Playwright）和 Chromium 或本机 Chrome：下面用到的子帧模糊（`--subframes`）和局部重渲（`--range`）还要 `render` 可选依赖（Pillow）。源码环境里执行 `python3 -m pip install -e '.[web,render]'`，本机没有 Chrome 时再执行 `python -m playwright install chromium`。`ntf install-info` 的 `web_rendering.playwright` 有版本号表示已装。
+`verification.passed` 为 `true` 即可继续；为 `false` 时，按 `checks` 里未通过的项补装。这项检查不启动浏览器，缺少浏览器会在渲染时报 `web_browser_missing`。下文的 `ntf` 可换成安装器返回的 `ntf_command`，也可在装有该包的环境中换成 `python -m notetofilm_cli`。
 
 ## 2. 先做一支不花钱的片子
 
