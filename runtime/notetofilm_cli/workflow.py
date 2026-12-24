@@ -8,7 +8,7 @@ import uuid
 from contextlib import suppress
 
 from .errors import NTFError
-from .io import atomic_json, digest, file_digest, now, project_lock
+from .io import atomic_json, digest, file_digest, inside, now, process_alive, project_lock, read_json
 from .project import Project, check_id
 from .usage import _submission, usage
 
@@ -89,8 +89,67 @@ def _store_plan(project, plan, state):
 
 def save_plan(project: Project, plan):
     with project_lock(project.root):
+        # 缺失或损坏的计划仍可从分镜或显式文件重建。
+        previous = []
+        with suppress(NTFError):
+            previous = list(validate_plan(project.plan))
         _store_plan(project, copy.deepcopy(plan), project.state)
-    return status(project, refresh_first=False)
+    current = {action["id"] for action in plan["actions"]}
+    return {**status(project, refresh_first=False),
+            "removed": [aid for aid in previous if aid not in current]}
+
+
+def resume_snapshot(root, aid, tid, attempt):
+    """恢复只认原尝试的请求、通道和下载记录，不能改用当前配置补齐。"""
+    details = {"action_id": aid, "attempt": tid}
+    try:
+        check_id(tid, "attempt ID")
+        if (not isinstance(attempt, dict) or attempt.get("id") != tid or attempt.get("action_id") != aid
+                or attempt.get("kind") not in ("image", "video")
+                or attempt.get("status") not in ("submitted", "waiting_download", "running")):
+            raise ValueError
+        folder = inside(root, f"work/{tid}")
+        request = read_json(inside(folder, "request.json"))
+        if (not isinstance(request, dict) or request.get("action_id") != aid
+                or request.get("kind") != attempt["kind"] or digest(request) != attempt.get("fingerprint")):
+            raise ValueError
+        route = read_json(inside(folder, "route.json"))
+        if not isinstance(route, dict) or not route.get("adapter"):
+            raise ValueError
+        if attempt.get("response_path"):
+            path = inside(root, attempt["response_path"])
+            if path != folder / "response.json" or not path.is_file():
+                raise ValueError
+        elif not isinstance(attempt.get("job"), dict) or not attempt["job"]:
+            raise ValueError
+    except (NTFError, ValueError, TypeError, OSError, RuntimeError) as exc:
+        raise NTFError("resume_snapshot", "请从同一版工程恢复原尝试的 state.json 记录和 work 目录，再用 --poll-only 续取。",
+                       details) from exc
+    return request, route
+
+
+def resumable_actions(root, state, plan):
+    """仅列每个动作的当前尝试。重新规划可以移除动作，也可以改变同一 ID 的输入。"""
+    active = {a["id"]: a for a in plan["actions"]}
+    rows = []
+    for aid, record in state["actions"].items():
+        tid = record.get("current_attempt")
+        attempt = state["attempts"].get(tid, {})
+        pending = record.get("status") in ("submitted", "waiting_download")
+        if not pending and not (record.get("status") == "running" and not process_alive(attempt.get("owner_pid"))
+                                and (attempt.get("job") or attempt.get("response_path"))):
+            continue
+        row = {"id": aid, "kind": attempt.get("kind", active.get(aid, {}).get("kind")),
+               "status": record["status"], "attempt": tid, "in_plan": aid in active,
+               "ready": False, "waiting_for": [], "outputs": record.get("outputs", [])}
+        try:
+            request, _ = resume_snapshot(root, aid, tid, attempt)
+            if request.get("scene_id"):
+                row["scene_id"] = request["scene_id"]
+        except NTFError as exc:
+            row["blocked_reason"] = exc.as_dict()
+        rows.append(row)
+    return rows
 
 
 def _local_failure(action, record, attempts):
@@ -444,6 +503,7 @@ def status(project, refresh_first=True):
     standalone_complete = not rows and any(r.get("video_path") and project.path(r["video_path"]).is_file()
                                           for r in state["renders"].values())
     return {"project": str(project.root), "goal": plan.get("goal"), "actions": rows,
+            "resumable": resumable_actions(project.root, state, plan),
             "plan_current": not stale, "stale_action_ids": sorted(stale),
             "complete": not stale and (standalone_complete or (bool(rows) and all(r["status"] == "complete" and not r.get("needs_selection") for r in rows))),
             "asset_count": len(state["assets"]), "selection": state["selection"], "renders": state["renders"]}

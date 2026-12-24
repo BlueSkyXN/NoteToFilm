@@ -89,7 +89,11 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 同一项目写状态的命令串行执行。需要并发生成时批次提交，让远端任务并行，再串行轮询；不要用多个进程同时改项目状态。独立 `generate` 候选的采用可通过显式合成清单完成，保存动作 ID，避免以重新提交代替继续查询。
 
-`run --kind audio|image|video|compose`选择阶段；`--scene ID`可重复，使用固定ID。`--submit-only`只启动待执行动作，跳过已有远端任务；`--poll-only`只查询或下载已有任务，不能与retry/force并用。`--max-new-actions N`限制本次创建的动作数；`--stop-on-error`在失败或结果不明后停止本批。恢复始终使用已记录的原任务。
+`run --kind audio|image|video|compose` 选择阶段，`--scene ID` 可重复，使用固定 ID。`--submit-only` 只启动待执行动作，跳过已有远端任务。`--max-new-actions N` 限制本次创建的动作数，`--stop-on-error` 在失败或结果不明后停止本批。
+
+已有任务先看 `ntf ready PROJECT` 或 `ntf status PROJECT` 的 `resumable`。用 `ntf run PROJECT --action ID --poll-only` 单独续取，省略 `--action ID` 则按批次续取。按原请求的类型和镜号筛选，每个动作只处理当前尝试。此模式只查询或下载，不与 `--retry`、`--force`、`--submit-only` 并用。原请求、指纹、通道或下载记录无法核对时，先按 `blocked_reason` 或 `executed[].error` 恢复原文件。
+
+重新规划后，`in_plan: false` 的任务仍可续取。新计划中的前置动作尚未完成，也可查询原任务。已移出计划、输入已变或新依赖未满足时，旧结果只登记为素材，核对 `executed[].outputs` 中的 ID 后再用 `ntf select` 采用。
 
 `run` 和 `generate` 的 `--wait-seconds` 使用有限的非负秒数，仅控制本次等待。未取得文件时继续查询已有动作，不新建相同任务。提交超时且结果不明时，保留动作与请求信息；只有明确决定重发时才使用 `--retry`，不要把它当成循环轮询参数。
 
@@ -99,7 +103,9 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `settings`不带修改参数时读取项目默认值。声音可控voice/rate/volume/pitch，画幅可控width/height/fps，文字可控subtitles（sidecar、burn、embed、none）/subtitle-renderer/font-file/font-index（TTC/OTC 合集中的字形序号，默认 0）/font-size（ASS 单位，按画幅高度换算，720p 下 13 约 33 像素），音轨可控audio-tracks（single或dual），路由可控image-route/video-route。修改后重新plan；字体和配字时点仍在合成清单中明确。
 
-`storyboard` 只保存分镜，`plan` 才生成动作；分镜已有镜头、还没有计划时，`run` 返回 `plan_missing`。生成计划按动作记录相关项目设置。`settings`改变被引用的默认值后，`status`返回plan_current=false及stale_action_ids；`run`在开始受影响的新动作前返回stale_plan，重新plan后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。`--poll-only`使用旧任务的原请求和通道快照，即使已经重新规划也可以取回旧结果。明确提交的自定义计划保持其自有参数。
+`storyboard` 只保存分镜，`plan` 才生成动作。分镜已有镜头、还没有计划时，普通 `run` 返回 `plan_missing`。用 `impact PROJECT --storyboard` 预览标准计划。执行 `plan` 或 `plan --file` 后，`removed` 列出本次移出的动作，`resumable` 列出仍待续取的任务。普通 `run` 只执行当前计划。
+
+生成计划按动作记录相关项目设置。`settings` 改变被引用的默认值后，`status` 返回 `plan_current=false` 及 `stale_action_ids`。开始受影响的新动作前，`run` 返回 `stale_plan`，重新规划后继续。字体或画幅只影响合成，默认音色只影响使用默认值的配音。明确提交的自定义计划保持其自有参数。
 
 `timing --mode estimate`只报告估时，不伪造字幕；默认按约每秒 4.6 个发音单位（中文字、数字各算一个，英文词算两个）并随项目或镜头的 `rate` 换算，`--units-per-second` 可指定固定语速；`timing --apply`要求已有真实音频，以lead/tail、最小/最大片长和preserve-planned选项计算窗口，并更新未采用现有画面的video_parameters.duration_seconds。超限时拒绝整次写入，返回待拆镜项；之后重新plan。
 

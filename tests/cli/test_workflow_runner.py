@@ -16,6 +16,7 @@ from notetofilm_cli.cli import add_request, main
 from notetofilm_cli.errors import NTFError
 from notetofilm_cli.io import atomic_json, digest
 from notetofilm_cli.project import init_project
+from notetofilm_cli.project_check import check_project
 from notetofilm_cli.runner import _claim, execute_action, run
 from notetofilm_cli.workflow import action_request, make_plan, save_plan, status, validate_plan
 
@@ -219,6 +220,95 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(result["actions"][0]["status"], "waiting_download")
             self.assertTrue(run(self.project)["complete"])
         self.assertEqual((adapter.posts, adapter.downloads), (1, 2))
+
+    def test_poll_only_rejects_inconsistent_download_snapshots_without_posting(self):
+        self.plan()
+        adapter = FakeAdapter()
+        adapter.download_failures = 1
+        with self.adapter_context(adapter):
+            tid = run(self.project)["executed"][0]["attempt"]
+            folder = self.project.root / "work" / tid
+            request, route = folder / "request.json", folder / "route.json"
+            old_request, old_route = request.read_bytes(), route.read_bytes()
+            state = self.project.state
+            for change in ("prompt", "fingerprint", "route", "action", "response"):
+                with self.subTest(change=change):
+                    broken = copy.deepcopy(state)
+                    attempt = broken["attempts"][tid]
+                    if change == "prompt":
+                        atomic_json(request, {**json.loads(old_request), "prompt": "changed"})
+                    elif change == "fingerprint":
+                        attempt.pop("fingerprint")
+                    elif change == "route":
+                        route.unlink()
+                    elif change == "action":
+                        attempt["action_id"] = "other"
+                    else:
+                        attempt["response_path"] = "work/other/response.json"
+                    atomic_json(self.project.root / "state.json", broken)
+                    issues = check_project(self.project.root)["issues"]
+                    self.assertIn("resume_snapshot", {issue["code"] for issue in issues})
+                    result = run(self.project, action_id="generate", poll_only=True)
+                    self.assertEqual(result["executed"][0]["error"]["code"], "resume_snapshot")
+                    self.assertEqual(result["new_actions_started"], 0)
+                    self.assertEqual(self.project.state, broken)
+                    self.assertEqual((adapter.posts, adapter.downloads), (1, 1))
+                    request.write_bytes(old_request)
+                    route.write_bytes(old_route)
+            atomic_json(self.project.root / "state.json", state)
+            result = run(self.project, poll_only=True)
+            self.assertTrue(result["complete"])
+            self.assertEqual((adapter.posts, adapter.downloads), (1, 2))
+
+    def test_generate_after_replan_resumes_outside_plan_without_changing_selection(self):
+        root = self.project.root
+        self.project.put_storyboard({"scenes": [{"id": "intro", "audio_policy": "silent", "visual_prompt": "intro"}]})
+        config, request = root / "cfg.json", root / "extra.json"
+        atomic_json(config, {"routes": {}, "connections": {}})
+        atomic_json(request, {"action_id": "extra", "kind": "image", "mode": "text_to_image",
+                              "prompt": "extra", "scene_id": "old", "selection_slot": "intro.image"})
+
+        def cli(command, *args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main([command, str(root), *map(str, args)]), 0)
+            return json.loads(out.getvalue())
+
+        adapter = FakeAdapter("async")
+        with self.adapter_context(adapter):
+            tid = cli("generate", "--request", request, "--config", config)["executed"][0]["attempt"]
+            self.assertEqual(cli("impact", "--storyboard")["removed"], ["extra"])
+            plan = cli("plan")
+            self.assertEqual(plan["removed"], ["extra"])
+            row, = plan["resumable"]
+            self.assertEqual((row["id"], row["attempt"], row["in_plan"]), ("extra", tid, False))
+            self.assertEqual(cli("ready")["resumable"], [row])
+            self.assertNotIn("extra", {a["id"] for a in plan["actions"]})
+            self.assertEqual(cli("run", "--kind", "video", "--poll-only")["executed"], [])
+            self.assertRaisesRegex(NTFError, "Unknown action", run, self.project, action_id="extra")
+            self.assertEqual(run(self.project, submit_only=True, kind="video")["executed"], [])
+            saved = self.project.plan
+            result = cli("run", "--poll-only", "--action", "extra", "--scene", "old")
+            self.assertEqual(result["new_actions_started"], 0)
+            self.assertEqual(result["executed"][0]["attempt"], tid)
+            self.assertIn(result["executed"][0]["outputs"][0], self.project.state["assets"])
+            self.assertNotIn("intro.image", result["selection"])
+            self.assertEqual(self.project.plan, saved)
+            self.assertEqual(cli("ready")["resumable"], [])
+            self.assertEqual((adapter.posts, adapter.polls, adapter.downloads), (1, 1, 1))
+
+    def test_batch_recovers_detached_download_with_empty_plan(self):
+        self.plan()
+        adapter = FakeAdapter()
+        adapter.download_failures = 1
+        with self.adapter_context(adapter):
+            tid = run(self.project)["executed"][0]["attempt"]
+            save_plan(self.project, {"actions": []})
+            self.assertEqual(run(self.project)["executed"], [])
+            result = run(self.project, kind="image", poll_only=True)
+            self.assertEqual(result["executed"][0]["attempt"], tid)
+            self.assertEqual(result["resumable"], [])
+            self.assertEqual((adapter.posts, adapter.downloads), (1, 2))
 
     def test_missing_download_refetches_existing_response(self):
         self.plan()

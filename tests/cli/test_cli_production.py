@@ -17,7 +17,7 @@ from notetofilm_cli.errors import NTFError
 from notetofilm_cli.io import atomic_json
 from notetofilm_cli.project import init_project
 from notetofilm_cli.runner import run
-from notetofilm_cli.workflow import save_plan
+from notetofilm_cli.workflow import make_plan, save_plan
 
 class ControlledRunnerTests(unittest.TestCase):
     def setUp(self):
@@ -58,6 +58,24 @@ class ControlledRunnerTests(unittest.TestCase):
         self.assertEqual(self.posts,1);self.assertTrue(result['stopped_on_error'])
         self.assertEqual(self.project.state['actions']['c.video']['status'],'pending')
         with self.assertRaises(NTFError):run(self.project,poll_only=True,retry=True)
+
+    def test_poll_original_video_ignores_new_image_dependency_and_removed_scene(self):
+        scene = {"id": "a", "audio_policy": "silent", "visual_type": "video",
+                 "visual_prompt": "fixture", "video_mode": "text_to_video"}
+        self.project.put_storyboard({"scenes": [scene, {**scene, "id": "b"}]})
+        save_plan(self.project, make_plan(self.project))
+        run(self.project, submit_only=True, kind="video")
+        self.project.put_storyboard({"scenes": [{**scene, "video_mode": "image_to_video"}]})
+        plan = save_plan(self.project, make_plan(self.project))
+        self.assertIn("b.video", plan["removed"])
+        self.assertEqual({r["id"] for r in plan["resumable"]}, {"a.video", "b.video"})
+        result = run(self.project, kind="video", poll_only=True)
+        self.assertEqual((self.posts, self.polls, result["new_actions_started"]), (2, 2, 0))
+        self.assertEqual({r["action"] for r in result["executed"] if r["status"] == "complete"},
+                         {"a.video", "b.video"})
+        self.assertEqual(result["selection"], {})
+        self.assertEqual(self.project.state["actions"]["a.video"]["status"], "inputs_changed")
+        self.assertEqual(self.project.state["actions"]["a.image"]["status"], "pending")
 
 class ExternalConnectionTests(unittest.TestCase):
     def test_external_values_are_ephemeral_and_never_change_models_or_source(self):

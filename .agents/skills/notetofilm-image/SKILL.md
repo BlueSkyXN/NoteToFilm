@@ -18,6 +18,6 @@ description: "制作、替换、复用或比较视频图片和关键帧，处理
 - 明确成片画面、外观、构图、风格或指定首帧各由哪张图承担。构思动作、延续人物或比较风格时可参考[生图提示词与关键帧](references/prompts.md)。准确文字可另做排版，保留可核对的来源。
 - 使用 NTF 生成时沿用或初始化项目。用 `ntf routes --config FILE` 核对已授权的通道与模式。采用 CPA 时查[图像通道](references/providers/cpa-images.md)。在授权范围内提交，失败或结果不明时先查原动作，不擅自更换服务或重复提交。
 - 用 `ntf import` 登记外部素材。多参考图按实际顺序和用途传入，审阅宫格不能替代多张独立参考。用户明确选用客户端图像工具时，取得实际文件再导入。
-- 已有计划按 `ntf ready`、`ntf run` 执行。单项生成用 `ntf generate PROJECT --request FILE --config FILE`，请求按项目格式填写。取得文件后核对尺寸、画面和参考一致性，按需用 `ntf select PROJECT SLOT ASSET_ID` 采用，保留其他候选。
+- 已有计划按 `ntf ready`、`ntf run` 执行。单项生成用 `ntf generate PROJECT --request FILE --config FILE`，请求按项目格式填写。下载中断时用 `ntf run PROJECT --action ID --poll-only` 续取，即使已重新规划也可查原动作。取得文件后核对尺寸、画面和参考一致性，按需用 `ntf select PROJECT SLOT ASSET_ID` 采用，保留其他候选。
 
 交付实际图片、尺寸、用途和已有素材 ID。变更正式文案或数字时同步正文来源，单改画风时保留原意。

@@ -106,6 +106,8 @@ NoteToFilm 由三部分协作：Agent 做判断，Skill 提供方法，NoteToFil
 
 动作状态依次为 `pending`、`submitted`、`waiting_download`、`complete`，异常时为 `failed`、`unknown`（付费请求结果不明）或 `interrupted`（本地中断）。
 
+普通执行以 `workflow.json` 为准。重新规划只替换当前动作与依赖，`removed` 给出移出的动作 ID。`--poll-only` 从 `state.json` 找每个动作仍待续取的当前尝试，在工程锁内核对请求指纹和通道快照，使用原任务 ID 查询或继续下载。已移出的动作仍可续取，结果登记在原尝试下。新计划输入已变、依赖尚未满足或动作已移出时，保留当前采用关系。
+
 ## 模型通道
 
 ```text

@@ -10,7 +10,7 @@ from .io import file_digest, inside, read_json
 from .preview import _timeline
 from .project import Project, validate_storyboard
 from .runner import _prepare_manifest
-from .workflow import settings_fingerprint, validate_plan
+from .workflow import resume_snapshot, settings_fingerprint, validate_plan
 
 
 class _Check:
@@ -189,6 +189,13 @@ class _Check:
                         self.issue(file, path + ".attempts", "state_format", "尝试记录需要是 ID 数组。")
                     elif any(not isinstance(tid, str) or tid not in state["attempts"] for tid in attempts):
                         self.issue(file, path + ".attempts", "missing_reference", "请核对动作引用的尝试记录。")
+                    if row.get("status") in ("submitted", "waiting_download"):
+                        tid = row.get("current_attempt")
+                        try:
+                            attempt = state["attempts"].get(tid) if isinstance(tid, str) else None
+                            resume_snapshot(self.root, key, tid, attempt)
+                        except NTFError as exc:
+                            self.error(file, path + ".current_attempt", exc)
                 for field, section in (("current_attempt", "attempts"), ("render", "renders")):
                     if row.get(field) is not None and (
                             not isinstance(row[field], str) or row[field] not in state[section]):
