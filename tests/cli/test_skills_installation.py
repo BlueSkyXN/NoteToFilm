@@ -11,11 +11,13 @@ import shutil
 import subprocess
 import sys
 import posixpath
+import tarfile
 import zipfile
 
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 import yaml
 
 
@@ -175,6 +177,77 @@ class SkillsInstallationTests(unittest.TestCase):
             locator = json.loads(ref.split("```json\n", 1)[1].split("\n```", 1)[0])
             self.assertEqual(locator["plugin"], "notetofilm-cli")
             self.assertEqual(locator["python_module_argv"][-1], "notetofilm_cli")
+
+    def test_upgrade_requires_the_matching_installation_before_replacing_anything(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "original"
+        self.assertEqual(run_install(source, base, "--upgrade").returncode, 1)
+        self.assertFalse(base.exists())
+        self.assertEqual(run_install(source, base).returncode, 0)
+        marker = base / "runtime/installation.json"
+        before = marker.read_bytes()
+        skill = base / "skills/notetofilm-direct/SKILL.md"
+        skill.write_text("local edits")
+        args = [sys.executable, source / "scripts/install.py", "--upgrade", "--runtime-dir"]
+        other = self.tmp_path / "other"
+        for flags in ([base / "runtime", "--skills-dir", other], [other, "--skills-dir", base / "skills"],
+                      [base / "runtime", "--runtime-only"], [base / "runtime", "--runtime-only", "--code-only"]):
+            with self.subTest(flags=flags):
+                result = subprocess.run([*args, *flags], capture_output=True)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertFalse(other.exists())
+                self.assertEqual(marker.read_bytes(), before)
+                self.assertEqual(skill.read_text(), "local edits")
+        owner = base / "skills/notetofilm-compose/agents/notetofilm-install.json"
+        owner.write_text(json.dumps({**json.loads(owner.read_bytes()), "runtime_dir": str(other)}))
+        self.assertEqual(run_install(source, base, "--upgrade").returncode, 1)
+        self.assertEqual(marker.read_bytes(), before)
+        self.assertEqual(skill.read_text(), "local edits")
+
+    def test_upgrade_backs_up_modified_skills_and_legacy_installations_outside_client(self):
+        source = fixture_source(self.tmp_path)
+        base = self.tmp_path / "kit"
+        self.assertEqual(run_install(source, base).returncode, 0)
+        direct = base / "skills/notetofilm-direct"
+        (direct / "SKILL.md").write_text("local version")
+        (direct / "notes.txt").write_text("my notes")
+        upgraded = run_install(source, base, "--upgrade")
+        self.assertEqual(upgraded.returncode, 0, upgraded.stdout)
+        report = json.loads(upgraded.stdout)
+        self.assertEqual(report["backed_up_skills"], ["notetofilm-direct"])
+        backup = Path(report["skills_backup"])
+        self.assertEqual(backup.parent, base.resolve())
+        with tarfile.open(backup) as archive:
+            self.assertEqual(archive.extractfile("notetofilm-direct/SKILL.md").read(), b"local version")
+            self.assertEqual(archive.extractfile("notetofilm-direct/notes.txt").read(), b"my notes")
+        self.assertFalse((direct / "notes.txt").exists())
+        self.assertNotIn("skills_backup", json.loads(run_install(source, base, "--upgrade").stdout))
+        self.assertTrue(backup.is_file())
+        marker = base / "runtime/installation.json"
+        old = json.loads(marker.read_bytes())
+        old.pop("skill_digests")
+        marker.write_text(json.dumps(old))
+        report = json.loads(run_install(source, base, "--upgrade").stdout)
+        self.assertEqual(set(report["backed_up_skills"]), set(NAMES))
+        self.assertEqual({p.name for p in (base / "skills").iterdir()}, set(NAMES))
+
+    def test_upgrade_inherits_optional_features_and_accepts_explicit_removal(self):
+        installer = load_script("install")
+        base = self.tmp_path.resolve() / "kit"
+        skills, runtime = base / "skills", base / "runtime"
+        # 替换下载与导入检查，保留参数解析、安装记录及真实环境重建。
+        with patch.object(installer, "selected_dependencies", return_value=[]) as select, \
+                patch.object(installer, "check_dependencies") as check:
+            installer.install(skills, runtime, upgrade=False, with_audio=True, with_render=True)
+            info = installer.install(skills, runtime, upgrade=True, with_web=True)
+            expected = {"with_audio": True, "with_render": True, "with_web": True}
+            self.assertEqual(select.call_args.kwargs, expected)
+            self.assertEqual(check.call_args.kwargs, expected)
+            self.assertTrue(all(info[key] for key in expected))
+        result = run_install(ROOT, base, "--upgrade", "--without-audio", "--without-web", "--without-render")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(all(json.loads(result.stdout)[key] is False for key in expected))
+        self.assertNotEqual(run_install(ROOT, base, "--upgrade", "--with-web", "--without-web").returncode, 0)
 
     @unittest.skipIf(os.name == "nt", "POSIX legacy launcher")
     def test_previous_code_only_install_rolls_back_then_migrates_in_place(self):

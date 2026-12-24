@@ -13,7 +13,7 @@ from pathlib import Path
 from .errors import NTFError
 from .io import atomic_json, digest, file_digest, now, process_alive, read_json
 from .project import Project
-from .workflow import action_request, refresh, status, require_current_settings
+from .workflow import action_request, refresh, require_current_settings, resumable_actions, resume_snapshot, stale_actions, status
 
 
 def _attempt_path(project, attempt_id, name):
@@ -41,7 +41,7 @@ def _claim(project, action, request, retry=False, force=False):
         if current.get("owner_pid") and process_alive(current["owner_pid"]):
             raise NTFError("action_busy", f"Another local process is handling {action['id']}.")
         same_input = current.get("fingerprint") == fingerprint
-        pending_remote = bool(current.get("job")) and current.get("status") not in ("failed", "complete")
+        pending_remote = (current.get("job") or current.get("response_path")) and current.get("status") not in ("failed", "complete")
         if pending_remote and not same_input and not (force or retry):
             raise NTFError("pending_old_input", "An earlier request is still pending with different inputs. Resume it or explicitly retry this action.")
         if not force and same_input and current:
@@ -74,6 +74,31 @@ def _claim(project, action, request, retry=False, force=False):
     if refusal is not None:
         raise refusal
     return attempt, False
+
+
+def _claim_resume(project, action):
+    """在工程锁内重新核对轮询目标。此路径只领取已有尝试。"""
+    aid = action["id"]
+    with project.transaction() as state:
+        record = state["actions"].get(aid, {})
+        tid = record.get("current_attempt")
+        attempt = state["attempts"].get(tid, {})
+        if (not tid or tid != action.get("attempt", tid)
+                or record.get("status") not in ("submitted", "waiting_download", "running")):
+            raise NTFError("no_resumable_task", "当前尝试已变化，请用 ntf ready 核对可续取的动作。")
+        if process_alive(attempt.get("owner_pid")):
+            raise NTFError("action_busy", f"另一个本地进程正在处理 {aid}。")
+        request, route = resume_snapshot(project.root, aid, tid, attempt)
+        # 计划外或输入已变的任务只登记原结果，不覆盖新计划的采用位。
+        original = {"id": aid, "kind": attempt["kind"]}
+        planned = next((a for a in project.plan["actions"] if a["id"] == aid), None)
+        if (planned and planned["kind"] == attempt["kind"] and aid not in stale_actions(project)
+                and not record.get("blocked_reason") and record.get("current_fingerprint") == attempt["fingerprint"]
+                and all(state["actions"][dep]["status"] == "complete" for dep in planned.get("needs", []))):
+            original = planned
+        attempt["owner_pid"] = os.getpid()
+        record["status"] = "running"
+        return original, copy.deepcopy(attempt), request, route
 
 
 def _register_outputs(project, action, attempt, files, audio_info=None):
@@ -205,23 +230,19 @@ def compose_project(project, manifest, render=True, attempt_id=None, stems=False
 
 def execute_action(project, action, config=None, retry=False, force=False, resume_only=False,
                    reuse_from=None, keep_intermediates=False):
-    record = project.state['actions'].get(action['id'], {})
-    if record.get('status') not in ('submitted', 'waiting_download') or retry or force:
-        require_current_settings(project, [action['id']])
     if resume_only:
-        previous = project.state['attempts'].get(record.get('current_attempt'), {})
-        if not (previous.get('job') or previous.get('response_path')):
-            raise NTFError('no_resumable_task', 'No existing task or download is available for poll-only.')
-        request = read_json(_attempt_path(project, previous['id'], 'request.json'))
+        action, attempt, request, route = _claim_resume(project, action)
+        resumed = True
     else:
+        require_current_settings(project, [action["id"]])
         request = action_request(project, action)
-    attempt, resumed = _claim(project, action, request, retry=retry, force=force)
+        attempt, resumed = _claim(project, action, request, retry=retry, force=force)
     aid, tid = action["id"], attempt["id"]
     kind = action["kind"]
     output_directory = {"image": "images", "video": "videos", "audio": "audio"}.get(kind, "other")
     output_dir = project.root / "assets" / output_directory / tid
-    output_dir.mkdir(parents=True, exist_ok=True)
     try:
+        output_dir.mkdir(parents=True, exist_ok=True)
         if kind == "audio":
             from .adapters.edge_tts import synthesize
             options = {key: request[key] for key in ("voice", "rate", "volume", "pitch", "speech_text") if request.get(key) is not None}
@@ -240,18 +261,21 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
             from .capabilities import check_request
             from .config import load_config, resolve_route
             route_path = _attempt_path(project, tid, "route.json")
-            if resumed and route_path.is_file():
-                route = read_json(route_path)
-            else:
+            if not resumed:
                 route = resolve_route(config if config is not None else load_config(), request.get("route"), kind)
                 atomic_json(route_path, route)
                 check_request(route, request)
+            elif not resume_only:
+                route = read_json(route_path)
             adapter = get_adapter(route)
             response_path = _attempt_path(project, tid, "response.json")
-            if resumed and attempt.get("response_path") and (attempt.get("status") in ("waiting_download", "complete") or project.state["actions"][aid].get("status") == "missing_result"):
-                result = read_json(project.path(attempt["response_path"]))
-            elif resumed and attempt.get("job"):
-                result = adapter.poll(attempt["job"])
+            if resumed:
+                if attempt.get("response_path"):
+                    result = read_json(project.path(attempt["response_path"]))
+                elif attempt.get("job"):
+                    result = adapter.poll(attempt["job"])
+                else:
+                    raise NTFError("no_resumable_task", "请核对原任务 ID 和下载记录。")
             else:
                 # Route mismatch is reported before submit; no automatic POST retries.
                 adapter.before_submit = lambda: _persist(project, aid, tid, submission_started=True)
@@ -274,7 +298,7 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
                 atomic_json(response_path, result)
                 _persist(project, aid, tid, status="waiting_download", response_path=response_path.relative_to(project.root).as_posix())
                 files = adapter.fetch(result, output_dir)
-                _register_outputs(project, action, attempt, files)
+                outputs = _register_outputs(project, action, attempt, files)
         else:
             raise NTFError("manual_action", "This action needs the Agent to produce its input before continuing.")
     except Exception as exc:
@@ -296,6 +320,8 @@ def execute_action(project, action, config=None, retry=False, force=False, resum
         _persist(project, aid, tid, status=outcome, owner_pid=None)
         raise
     outcome = {"action": aid, "attempt": tid, "status": project.state["attempts"][tid]["status"]}
+    if resume_only and result["status"] == "succeeded":
+        outcome["outputs"] = outputs
     if kind == "compose":
         for key in ("cleanup", "warnings"):
             if key in result:
@@ -318,8 +344,15 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
         raise NTFError("run_scope", "poll-only cannot be combined with submit-only, retry, or force.")
     if max_new_actions is not None and max_new_actions < 1:
         raise NTFError("run_scope", "max-new-actions must be positive.")
-    actions = {a["id"]: a for a in project.plan["actions"]}
-    if not actions and project.storyboard.get("scenes"):
+    plan = project.plan
+    actions = {a["id"]: a for a in plan["actions"]}
+    if poll_only:
+        state = project.state
+        pending = {a["id"]: a for a in resumable_actions(project.root, state, plan)}
+        if action_id and action_id not in pending and (action_id in actions or action_id in state["actions"]):
+            raise NTFError("no_resumable_task", "该动作没有待续取的当前任务，请用 ntf status 核对。")
+        actions.update(pending)
+    if not actions and not poll_only and project.storyboard.get("scenes"):
         # storyboard only saves the scenes; without a plan there is nothing to run, which would read as success
         raise NTFError("plan_missing", "分镜已保存，还没有生成计划；先运行 ntf plan PROJECT，再执行 run。")
     if action_id and action_id not in actions:
@@ -341,11 +374,18 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
         require_current_settings(project, [aid for aid in actions if matches(aid)])
     deadline = time.monotonic() + wait_seconds
     results, handled, new_actions, stopped = [], set(), 0, False
+    blocked = set()
     while True:
         snapshot = refresh(project)
         candidates = []
-        for row in snapshot["actions"]:
+        for row in snapshot["resumable" if poll_only else "actions"]:
+            if row["id"] not in actions or row["id"] in blocked:
+                continue
             if not matches(row["id"]):
+                continue
+            if poll_only:
+                if row["id"] not in handled or time.monotonic() < deadline:
+                    candidates.append(row["id"])
                 continue
             if row["waiting_for"] or row.get("blocked_reason"):
                 continue
@@ -355,8 +395,6 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
             recoverable = row["status"] in ("submitted", "waiting_download") or running_orphan
             deliberate_retry = retry and row["status"] in ("failed", "unknown", "interrupted")
             deliberate_force = force and row["id"] == action_id
-            if poll_only and not (recoverable and (attempt.get("job") or attempt.get("response_path"))):
-                continue
             if submit_only and recoverable and not deliberate_force:
                 continue
             if not recoverable and max_new_actions is not None and new_actions >= max_new_actions:
@@ -380,6 +418,7 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
                                         reuse_from=reuse_from, keep_intermediates=keep_intermediates)
             except NTFError as exc:
                 result = {"action": aid, "status": "blocked", "error": exc.as_dict()}
+                blocked.add(aid)
             results.append(result)
             handled.add(aid)
             new_actions += max(0, len(project.state["attempts"]) - count_before)
@@ -395,7 +434,8 @@ def run(project, config=None, action_id=None, wait_seconds=0, retry=False, force
             continue
         if time.monotonic() >= deadline:
             break
-        if submit_only or not any(r["status"] in ("submitted", "waiting_download") for r in refreshed["actions"] if matches(r["id"])):
+        if submit_only or not any(r["id"] in actions and r["id"] not in blocked and matches(r["id"])
+                                  for r in refreshed["resumable"]):
             break
         time.sleep(min(2.0, max(0, deadline - time.monotonic())))
     return {"executed": results, "new_actions_started": new_actions, "stopped_on_error": stopped,

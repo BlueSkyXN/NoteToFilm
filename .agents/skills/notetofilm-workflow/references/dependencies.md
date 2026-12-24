@@ -14,7 +14,7 @@
 
 改变项目默认值后查看status中的plan_current和stale_action_ids，重新plan再启动受影响的新动作。不要通过重复run绕过stale_plan；已有远端任务使用poll-only按原请求和通道快照恢复，取回的旧结果不冒充新参数的生成结果。
 
-分镜驱动的正式工作流与独立候选生成可以衔接。`generate` 添加的是具体候选动作；保留其 ID 和素材，用显式合成清单选择有效片段。改正式文案后同步配音、字幕与清单，不为套用固定流程重新提交已有候选。需要回到自动 plan 时先核对将产生的动作和已有采用关系。
+分镜驱动的正式工作流与独立候选生成可以衔接。保留 `generate` 添加的动作 ID 和素材。回到分镜计划前，用 `ntf impact PROJECT --storyboard` 预览 `removed`。重新 `plan` 后，从 `resumable` 找到未取回的任务。即使动作已经移出计划，也可用 `ntf run PROJECT --action ID --poll-only` 续取。核对 `executed[].outputs` 中的素材，再用显式清单或 `select` 采用。
 
 同一项目的 `generate`、`run`、`select`、`storyboard`、`plan`、`compose` 等写状态命令串行运行。要缩短远端等待，先用 `--submit-only` 提交一批，再用 `--poll-only` 取回；每次调用仍串行。项目文件的互斥与远端模型并发是两回事。
 

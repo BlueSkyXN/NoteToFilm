@@ -12,6 +12,8 @@
 
 显示了意外的版本或缺少子命令时，用 `command -v ntf`（Windows 用 `where.exe ntf`）查看命令位置，再核对 `ntf install-info` 的 `package` 和 `python`。如果是其他工作树或旧安装，改用目标环境的绝对路径。安装器遇到不同的同名命令会停止，`--upgrade` 不覆盖它。
 
+安装器提示目录或安装方式不匹配时，核对原运行目录下 `installation.json` 的 `runtime_dir`、`skills_dir`、`runtime_only` 和各 Skill 的 `agents/notetofilm-install.json`。用原来配对的目录升级。全新安装请选空目录并去掉 `--upgrade`。升级后要找回改过的技能文件，请查看安装结果中的 `skills_backup`。
+
 | code | 原因 | 处理 |
 |---|---|---|
 | `audio_dependency_missing` | 没装 Edge TTS | 安装 `audio` extra，或安装器加 `--with-audio` |
@@ -68,7 +70,8 @@
 | `wait_seconds` | 等待时间无效 | 用有限的非负秒数设置 `--wait-seconds`，不等待时填 0 |
 | `plan_restore_failed` | 写入动作状态失败，原工作流也未能恢复 | 暂停执行。若有 `details.backup`，用工程内该备份核对 `workflow.json`，再对照 `state.json` 检查动作和尝试 |
 | `audio_synthesis_failed` | Edge TTS 没有返回可用的配音 | 检查网络和 `voice` 名称，按 `details.exception_type` 排查后加 `--retry`；工程里已有的配音不受影响 |
-| `no_resumable_task` | `--poll-only` 时没有可续查的任务 | 去掉 `--poll-only` 正常执行 |
+| `no_resumable_task` | 指定动作没有待续取的当前任务，或尝试已变化 | 先用 `ntf ready PROJECT` 看 `resumable`，再核对 `status` 和已登记素材。仅在确认要新生成时才提交 |
+| `resume_snapshot` | 请求和指纹不符、通道快照缺失或任务与下载记录无法核对 | 用 `ntf check PROJECT` 定位动作和尝试，从同一份工程备份恢复相应的 `state.json` 记录及 `work/<尝试 ID>/`，再用 `--poll-only` 续取 |
 | `missing_storyboard` | 执行 `ntf plan` 时还没有分镜 | 先用 `ntf storyboard PROJECT --file FILE` 保存分镜；只做单个素材时用 `ntf generate` 或 `ntf audio` |
 | `plan_missing` | 分镜已保存，还没有生成计划 | 先 `ntf plan PROJECT`，再 `run` |
 | `stale_plan` | 项目设置改了，计划已过期 | 重新 `ntf plan`；已提交的远端任务用 `--poll-only` 取回 |

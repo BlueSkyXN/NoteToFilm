@@ -69,7 +69,7 @@ def parser():
     settings.add_argument('--background-fade-in', type=float)
     settings.add_argument('--background-fade-out', type=float)
     settings.add_argument('--background-loop', action=argparse.BooleanOptionalAction, default=None)
-    plan = commands.add_parser("plan", help="Build a plan from the storyboard or load a custom DAG")
+    plan = commands.add_parser("plan", help="从分镜生成或导入计划，列出移出的动作和可续取的任务")
     plan.add_argument("project")
     plan.add_argument("--file")
     for name in ("ready", "status"):
@@ -121,7 +121,7 @@ def parser():
     run.add_argument("--kind", choices=["image", "video", "audio", "compose", "manual"])
     run.add_argument("--scene", action="append", dest="scene_ids", help="Select a fixed scene ID; repeat for multiple scenes")
     phase = run.add_mutually_exclusive_group()
-    phase.add_argument("--poll-only", action="store_true", help="Query or download existing tasks; never create a new attempt")
+    phase.add_argument("--poll-only", action="store_true", help="只查询或下载已有任务，包括已移出计划的动作；不新建尝试")
     phase.add_argument("--submit-only", action="store_true", help="Start ready actions without polling existing tasks")
     run.add_argument("--max-new-actions", type=int, help="Limit newly started actions in this invocation")
     run.add_argument("--stop-on-error", action="store_true", help="Stop this batch after the first failed or uncertain action")
@@ -538,7 +538,7 @@ def dispatch(args):
         result = status(project)
         if args.command == "ready":
             return {"project": str(project.root), "ready": [a for a in result["actions"] if a["ready"]],
-                    "resumable": [a for a in result["actions"] if a["status"] in ("submitted", "waiting_download")]}
+                    "resumable": result["resumable"]}
         if getattr(args, "usage", False):
             from .workflow import usage
             result["usage"] = usage(project)

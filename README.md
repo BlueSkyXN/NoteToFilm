@@ -4,7 +4,7 @@
 
 NoteToFilm 目前有两种形态：**NoteToFilm CLI**（命令 `ntf`）加七个 Skill，是当前的开发重点；Web 工作台（`app/`，说明见 `WEB.md`）暂不维护。以后可能增加 Server 等形态，`ntf` 专指命令行形态。
 
-Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.20.0**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
+Python 发行包和插件 ID 为 `notetofilm-cli`，模块源码位于 `runtime/notetofilm_cli/`，七个 Skill 的源码位于 `.agents/skills/`。CLI 版本为 **0.20.1**，制作项目 schema 保持 **1**。工作原理、网关接入、错误处理和开发说明见[文档索引](docs/README.md)。
 
 ## 开始使用 ntf
 
@@ -20,7 +20,7 @@ ntf --help
 
 | 安装方式 | 适用场景 | 更新方式 |
 |---|---|---|
-| **稳定版安装** | 日常制作。从[发行页](https://github.com/BlueSkyXN/NoteToFilm/releases)下载对应版本的 ZIP 或 tar.gz，[只安装命令](#只安装命令)或[同时安装七个 Skill](#安装到其他客户端) | 安装后可移走源码。升级时用新版安装器、原目录和 `--upgrade` |
+| **稳定版安装** | 日常制作。从[发行页](https://github.com/BlueSkyXN/NoteToFilm/releases)下载对应版本的 ZIP 或 tar.gz，[只安装命令](#只安装命令)或[同时安装七个 Skill](#安装到其他客户端) | 安装后可移走源码。升级时沿用原安装方式和目录，加 `--upgrade`。使用 0.20.0 或更早的安装器时，还要带上原来的 `--with-*` |
 | **源码开发安装** | 需要修改代码。在长期保留的工作树里做[可编辑安装](#从仓库运行) | 源码改动在下次运行时生效。依赖、包名或命令入口变化时重新安装 |
 
 已有 Python 环境、只需要 CLI 时，也可用 `python -m pip install /path/to/package.whl` 安装发行页的 wheel，将路径换成实际文件。wheel 不含七个 Skill，升级也使用 pip。旧版本的文件名和调用方式见该版本随附的 README，切换包名时按[迁移说明](#从旧包名升级)操作。
@@ -117,7 +117,7 @@ python3 scripts/install.py \
 | `bin_command` | 传入 `--bin-dir` 时创建或复用的快捷入口。遇到其他同名命令时换目录或省略这个选项 |
 | `python_module_argv` | 同一环境的 Python 模块调用参数。脚本可在该数组后追加子命令和参数，再交给 `subprocess.run` |
 
-按需选择依赖，省略所有 `--with-*` 选项仍能处理已有媒体。使用 wheel 或可编辑安装时，方括号内是对应的 Python extra。
+首次安装时按需选择依赖，省略所有 `--with-*` 选项仍能处理已有媒体。使用 wheel 或可编辑安装时，方括号内是对应的 Python extra。
 
 | 需要的功能 | 安装器选项 | Python extra |
 |---|---|---|
@@ -127,13 +127,27 @@ python3 scripts/install.py \
 
 `--with-web` 安装 Playwright。可使用本机 Chrome，缺少浏览器时用对应环境的 Python 执行 `-m playwright install chromium`。子帧模糊和局部重渲另需 `render`。JSON 和 TOML 使用标准库，YAML 配置需要 `[yaml]`。安装后按需用 `ntf install-info --require-audio --require-render --require-web` 检查。
 
-相同路径更新整套工具与技能时增加 `--upgrade`，只替换属于本安装器的目录。已有 runtime-only 安装可使用 `--runtime-only --upgrade --code-only` 只更新代码，复用解释器和依赖；启动检查失败时恢复旧包。
+### 升级安装器管理的 CLI 和 Skill
+
+使用新版源码包里的安装器。整套升级时沿用原来的 `--runtime-dir` 和 `--skills-dir`，升级后在客户端重新加载技能。只装过 CLI 时用 `--runtime-only` 代替 `--skills-dir`。换目录或改用另一种安装方式时，选用新的空目录单独安装，避免让客户端同时加载两套同名技能。
+
+```bash
+python3 scripts/install.py --upgrade \
+  --runtime-dir /path/to/notetofilm-cli \
+  --skills-dir /path/to/client/skills
+```
+
+完整升级会重建 Python 环境。当前源码的安装器沿用 `installation.json` 中记录的功能，新增功能用 `--with-audio`、`--with-render` 或 `--with-web`，取消对应功能用 `--without-audio`、`--without-render` 或 `--without-web`。例如保留图文功能、取消网页动画，只需在原命令中加 `--without-web`。自行装进环境的其他包需要另行处理。使用 **0.20.0 或更早的安装器** 时，请显式带上所有要保留的 `--with-*` 选项，并自行备份改过的 Skill。
+
+当前安装器替换七个 Skill 前，会把有本地改动的目录存为运行目录旁的 `.tar.gz`，结果中的 `skills_backup` 和 `backed_up_skills` 列出备份位置和内容。旧版安装没有文件摘要，首次升级会备份整套。要保留自己的修改，请先解压到其他目录，再把需要的内容合入新版。
+
+仅安装过 CLI 且希望复用解释器和依赖时，可用 `--runtime-only --upgrade --code-only` 只更新代码，省略功能选项。启动检查失败时恢复旧包。
 
 ### 从旧包名升级
 
 命令仍是 `ntf`，原制作项目无需迁移。新脚本使用 `python -m notetofilm_cli`。兼容入口继续支持 `python -m notetofilm_local` 和原来的模块导入。升级后用 `ntf install-info` 核对 `package` 指向 `notetofilm_cli`，并检查 `python` 是否为目标环境的解释器。
 
-- **用安装器安装的 CLI 或 Skill**　使用新版源码包和原来的目标目录，加 `--upgrade`。安装器识别旧标记，升级后写入新标识。只装 CLI 的环境仍可加 `--code-only` 保留依赖。
+- **用安装器安装的 CLI 或 Skill**　按上面的[升级步骤](#升级安装器管理的-cli-和-skill)操作。安装器识别旧标记，升级后写入新标识。
 - **用 pip 或可编辑模式安装的旧包**　两个发行包都提供 `ntf`。在目标虚拟环境里先卸载旧发行包，再安装新 wheel 或从新版源码重新做可编辑安装。沿用原来需要的可选依赖。例如在新版源码根目录执行以下命令。
 
 ```bash
@@ -160,7 +174,7 @@ ntf routes --config /path/to/routes.json
 
 `ntf routes --config FILE` 显示每条路由的地址来源、凭据来源和实际读取的 `env_files`。仍可用 `--connections-file /path/to/connections.private.json` 为单次调用绑定私有连接。业务材料和生成媒体放在源码之外。请求、模式及失败处理见 [通道配置说明](docs/company-protocols.md)。
 
-提交结果不明时先检查动作状态；已取得任务 ID 时继续原任务查询与下载。`--retry` 明确创建新尝试，`--force` 明确重做已完成动作，两者都可能产生新费用。
+提交结果不明时先检查动作状态。已有任务可用 `ntf ready PROJECT` 查看 `resumable`，再用 `ntf run PROJECT --action ID --poll-only` 查询或下载。`--retry` 和 `--force` 可能产生新费用。
 
 ## 制作项目与修改
 
@@ -173,6 +187,8 @@ ntf routes --config /path/to/routes.json
 | `state.json` | 已执行尝试、素材、采用关系和状态 |
 | `assets/` | 实际取得的图像、视频与音频 |
 | `renders/` | 各版成片、清单和时间表 |
+
+重新规划前，用 `ntf impact PROJECT --storyboard` 预览 `removed`。执行 `ntf plan PROJECT` 后，`removed` 列出本次移出的动作，`resumable` 列出仍可续取的任务。已移出计划的动作不参与普通 `run`。用 `--poll-only` 取回计划外或输入已变的结果后，从 `executed[].outputs` 找到素材 ID，核对后按需用 `ntf select` 采用。
 
 接手工程时，可用 `ntf check PROJECT` 只读核对素材、采用关系和登记文件。检查一份剪辑清单时加 `--manifest FILE`，查看 `issues` 中的文件、字段和修正建议。需要保存时间表时再用 `compose --plan-only`。交付多音轨成片时，用 `ntf inspect FINAL_FILE --decode --all-streams` 检查各路音视频能否解码。各音轨都有声音要求时再加 `--audio-check`，详见[检查说明](shared/commands.md)。
 

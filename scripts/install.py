@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import uuid
@@ -47,23 +49,73 @@ def absolute_path(value: str) -> Path:
     return path.parent.resolve() / path.name
 
 
-def owned_target(path: Path, marker: Path, upgrade: bool) -> None:
+def owned_target(path: Path, marker: Path, upgrade: bool) -> dict:
     if path.is_symlink():
         raise InstallError(f"安装目标 {path} 是符号链接，请指定实际目录。")
-    if not path.exists():
-        return
-    if not path.is_dir():
+    if path.exists() and not path.is_dir():
         raise InstallError(f"安装目标 {path} 不是目录，请换一个目录。")
-    if not any(path.iterdir()):
-        return
+    if not path.exists() or not any(path.iterdir()):
+        if upgrade:
+            raise InstallError(f"找不到原安装 {path}。请核对升级目录；全新安装请去掉 --upgrade。")
+        return {}
     try:
         record = json.loads((path / marker).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise InstallError(f"无法确认 {path} 由 NoteToFilm 安装器管理，请指定空目录或检查安装记录。") from None
-    if record.get("plugin") not in (PLUGIN_NAME, LEGACY_PLUGIN):
+    if not isinstance(record, dict) or record.get("plugin") not in (PLUGIN_NAME, LEGACY_PLUGIN):
         raise InstallError(f"目录 {path} 属于其他安装，请换一个目录。")
     if not upgrade:
         raise InstallError(f"已在 {path} 安装 NoteToFilm 组件。要更新此目录，请加 --upgrade。")
+    return record
+
+
+def check_pairing(record: dict, runtime_dir: Path, skills_dir: Path | None) -> None:
+    if record.get("runtime_dir") != str(runtime_dir):
+        raise InstallError("运行目录与安装记录不符，请用原来的 --runtime-dir 升级。")
+    if record.get("runtime_only") is not (skills_dir is None):
+        raise InstallError("升级须沿用原安装方式。整套安装请指定原 --skills-dir，仅命令安装请使用 --runtime-only。")
+    expected = str(skills_dir) if skills_dir else None
+    if record.get("skills_dir") != expected or record.get("skills") != (list(SKILL_NAMES) if skills_dir else []):
+        raise InstallError("Skill 目录或清单与原安装不符，请核对 --skills-dir 和 --runtime-dir。")
+
+
+def skill_digest(folder: Path) -> str:
+    """包含用户新增的文件。符号链接只记录链接本身。"""
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder).as_posix()
+        if path.is_symlink():
+            content = "link:" + os.readlink(path)
+        elif path.is_file():
+            with path.open("rb") as stream:
+                content = hashlib.file_digest(stream, "sha256").hexdigest()
+        elif path.is_dir():
+            content = "directory"
+        else:
+            raise InstallError(f"请先移出无法备份的特殊文件 {path}。")
+        digest.update(json.dumps([name, content]).encode("ascii"))
+    return digest.hexdigest()
+
+
+def backup_skills(runtime_dir: Path, backups: list[tuple[Path, Path]], record: dict) -> dict:
+    # 比较已移到暂存区的原件。旧安装没有摘要，按可能有改动处理。
+    hashes = record.get("skill_digests") or {}
+    changed = {target.name: backup / "contents" for target, backup in backups
+               if target != runtime_dir and skill_digest(backup / "contents") != hashes.get(target.name)}
+    if not changed:
+        return {}
+    with tempfile.NamedTemporaryFile(dir=runtime_dir.parent, prefix="notetofilm-skills-", suffix=".tar.gz",
+                                     delete=False) as stream:
+        path = Path(stream.name)
+        try:
+            with tarfile.open(fileobj=stream, mode="w:gz", dereference=False) as archive:
+                for name, source in changed.items():
+                    archive.add(source, arcname=name)
+        except BaseException:
+            stream.close()
+            path.unlink(missing_ok=True)
+            raise
+    return {"skills_backup": str(path), "backed_up_skills": list(changed)}
 
 
 def reject_source_symlinks(root: Path) -> None:
@@ -214,12 +266,10 @@ def update_runtime_code(runtime_dir: Path, command: Path, shortcut: Path | None)
     """Replace owned CLI code and package metadata while preserving its interpreter and dependencies."""
     if runtime_dir == SOURCE_ROOT or runtime_dir in SOURCE_ROOT.parents or SOURCE_ROOT in runtime_dir.parents:
         raise InstallError('请用 --runtime-dir 指定已有的 CLI 安装目录，安装目录和源码目录不能重叠。')
-    owned_target(runtime_dir,RUNTIME_MARKER,True)
+    record = owned_target(runtime_dir, RUNTIME_MARKER, True)
+    check_pairing(record, runtime_dir, None)
     marker=runtime_dir/RUNTIME_MARKER
     previous_marker=marker.read_bytes()
-    record=json.loads(previous_marker)
-    if not record.get('runtime_only') or record.get('skills'):
-        raise InstallError('--code-only 只适用于单独安装的 CLI。已安装 Skill 时，请指定原来的 --skills-dir 和 --runtime-dir 并使用 --upgrade。')
     python=runtime_dir/'venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
     if not python.is_file(): raise InstallError('找不到已安装的 Python 解释器，请移除 --code-only 并用 --upgrade 完整升级。')
     location=json.loads(run_checked([str(python),'-I','-c',
@@ -300,8 +350,8 @@ def selected_dependencies(extras: dict, *, with_audio: bool, with_render: bool, 
     return dependencies
 
 
-def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_audio: bool,
-            with_render: bool = False, with_web: bool = False, runtime_only: bool = False,
+def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_audio: bool | None = None,
+            with_render: bool | None = None, with_web: bool | None = None, runtime_only: bool = False,
             code_only: bool = False, bin_dir: Path | None = None) -> dict:
     command, shortcut = command_paths(runtime_dir, bin_dir, skills_dir)
     python = runtime_dir / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -309,8 +359,9 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
     if shortcut is not None:
         entry["bin_command"] = str(shortcut)
     if code_only:
-        if not upgrade or not runtime_only or skills_dir is not None or with_audio or with_render or with_web:
-            raise InstallError('请将 --code-only 与 --runtime-only --upgrade 一起使用，并移除 --skills-dir 和所有 --with-* 选项。')
+        if not upgrade or not runtime_only or skills_dir is not None or any(
+                value is not None for value in (with_audio, with_render, with_web)):
+            raise InstallError('请将 --code-only 与 --runtime-only --upgrade 一起使用，并移除 --skills-dir、--with-* 和 --without-*。')
         return {**update_runtime_code(runtime_dir, command, shortcut), **entry}
     previous = None
     if (os.name == "nt" and upgrade and shortcut is not None and shortcut != command
@@ -336,29 +387,47 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         raise InstallError("请检查源码包中 plugin.json 的 name 字段，应为 notetofilm-cli。")
     version = manifest["version"]
     extras = tomllib.loads((SOURCE_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project'].get('optional-dependencies', {})
-    dependencies = selected_dependencies(extras, with_audio=with_audio, with_render=with_render, with_web=with_web)
     sources = runtime_sources()
-    targets = [(runtime_dir, RUNTIME_MARKER)]
+    prior = owned_target(runtime_dir, RUNTIME_MARKER, upgrade)
+    if upgrade:
+        check_pairing(prior, runtime_dir, skills_dir)
+    targets = [runtime_dir]
     for name in skill_names:
         source = SOURCE_ROOT / ".agents/skills" / name
         if not (source / "SKILL.md").is_file():
             raise InstallError(f"找不到 {name} 的 SKILL.md，请检查源码包。")
         reject_source_symlinks(source)
-        targets.append((skills_dir / name, SKILL_MARKER))
-    for target, marker in targets:
-        owned_target(target, marker, upgrade)
+        target = skills_dir / name
+        owner = owned_target(target, SKILL_MARKER, upgrade)
+        if upgrade and owner.get("runtime_dir") != str(runtime_dir):
+            raise InstallError(f"{target} 指向另一套运行环境，请核对原 --skills-dir 和 --runtime-dir。")
+        targets.append(target)
+
+    def feature(name: str, choice: bool | None) -> bool:
+        enabled = prior.get("with_" + name, False) if choice is None else choice
+        if not isinstance(enabled, bool):
+            raise InstallError(f"请检查安装记录中的 with_{name}，或用 --with-{name} / --without-{name} 明确选择。")
+        return enabled
+
+    with_audio = feature("audio", with_audio)
+    with_render = feature("render", with_render)
+    with_web = feature("web", with_web)
+    dependencies = selected_dependencies(extras, with_audio=with_audio, with_render=with_render, with_web=with_web)
 
     backups: list[tuple[Path, Path]] = []
     created: list[Path] = []
+    saved = {}
     try:
         if skills_dir is not None:
             skills_dir.mkdir(parents=True, exist_ok=True)
         runtime_dir.parent.mkdir(parents=True, exist_ok=True)
-        for target, _marker in targets:
+        for target in targets:
             if target.exists():
                 backup = Path(tempfile.mkdtemp(prefix=f".{target.name}-previous-", dir=target.parent))
                 target.rename(backup / "contents")
                 backups.append((target, backup))
+        if upgrade and skills_dir is not None:
+            saved = backup_skills(runtime_dir, backups, prior)
 
         runtime_dir.mkdir()
         created.append(runtime_dir)
@@ -393,6 +462,7 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
             json_write(target / SKILL_MARKER, record)
         json_write(runtime_dir / RUNTIME_MARKER, {**record, "skills_dir": str(skills_dir) if skills_dir else None,
                    "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
+                   "skill_digests": {name: skill_digest(skills_dir / name) for name in skill_names},
                    "runtime_only": runtime_only})
         # This checks the installed code, not the source checkout.
         run_checked([str(python), "-I", "-m", "notetofilm_cli", "--help"], "启动已安装的 NoteToFilm CLI")
@@ -404,10 +474,12 @@ def install(skills_dir: Path | None, runtime_dir: Path, *, upgrade: bool, with_a
         for target, backup in reversed(backups):
             (backup / "contents").rename(target)
             backup.rmdir()
+        if saved:
+            Path(saved["skills_backup"]).unlink(missing_ok=True)
         raise
     for _target, backup in backups:
         shutil.rmtree(backup)
-    return {"status": "installed", **record, **entry, "skills_dir": str(skills_dir) if skills_dir else None,
+    return {"status": "installed", **record, **entry, **saved, "skills_dir": str(skills_dir) if skills_dir else None,
             "skills": list(skill_names), "with_audio": with_audio, "with_render": with_render, "with_web": with_web,
             "client_registration": "none" if runtime_only else "skills_directory_only"}
 
@@ -417,13 +489,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skills-dir", help="在客户端的技能目录安装七个 Skill，保留其他技能")
     parser.add_argument("--runtime-dir", required=True, help="指定 NoteToFilm CLI 的独立安装目录，升级时使用原目录")
     parser.add_argument("--bin-dir", help="在指定目录创建 ntf 快捷入口。选择 PATH 中的目录即可直接运行")
-    parser.add_argument("--with-audio", action="store_true", help="安装 Edge TTS 配音依赖")
-    parser.add_argument("--with-render", action="store_true", help="安装 Pillow，用于字幕、图文和联系表")
-    parser.add_argument("--with-web", action="store_true",
-                        help="为 ntf web-render 安装 Playwright。需另备 Chrome，或用安装环境的 Python 执行 "
-                             "-m playwright install chromium")
+    for name, description in (("audio", "Edge TTS 配音依赖"), ("render", "Pillow 字幕、图文和联系表依赖"),
+                              ("web", "Playwright 网页渲染依赖，另需 Chrome 或 Chromium")):
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument("--with-" + name, action="store_true", default=None, help="安装 " + description)
+        group.add_argument("--without-" + name, dest="with_" + name, action="store_false", default=None,
+                           help="取消安装 " + description)
     parser.add_argument("--runtime-only", action="store_true", help="只安装 NoteToFilm CLI，跳过七个 Skill")
-    parser.add_argument("--upgrade", action="store_true", help="只更新由 NoteToFilm 安装器管理的目录")
+    parser.add_argument("--upgrade", action="store_true", help="沿用原目录、安装方式和未明确更改的功能，备份改过的 Skill")
     parser.add_argument('--code-only',action='store_true',help='配合 --runtime-only --upgrade 更新 CLI 代码，复用解释器与依赖并备份旧代码')
     args = parser.parse_args(argv)
     try:

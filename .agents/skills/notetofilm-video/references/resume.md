@@ -2,7 +2,7 @@
 
 提交前准备具体输入；提交返回后立即保存动作、通道和任务 ID。未取得文件前不报告视频完成。
 
-短时等待后未完成，下一次继续 run 同一动作。同时有几条候选在生成时，不必逐条轮询：`ntf run PROJECT --kind video --poll-only --wait-seconds 900 --config FILE` 让所有已提交的视频共用一个等待上限，全部取回或到时后返回；`ntf generate` 添加的候选动作也在其中。
+短时等待后未完成，先看 `ntf ready PROJECT` 的 `resumable`，用 `ntf run PROJECT --action ID --poll-only` 继续原动作。同时有几条候选时，可用 `ntf run PROJECT --kind video --poll-only --wait-seconds 900 --config FILE` 共用一个等待上限。重新规划时移出的候选也在其中。对照 `executed[].outputs` 核对取回的素材，计划外或输入已变的结果需另行采用。
 
 同一项目写状态的命令按约定串行执行，正在等待的 `run` 也算在内：`web-render`、`select`、`compose` 这类会写状态的命令等它返回后再执行。远端生成通常要几分钟：先提交，再去写不写状态的东西（动画页面、请求文件、设计稿），最后一次性取回；需要在等待中穿插写状态的操作时，改用较短的 `--wait-seconds` 分次取回。已返回可下载结果但下载中断时，先恢复下载，不重发生成请求。
 

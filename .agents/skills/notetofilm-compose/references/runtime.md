@@ -32,4 +32,6 @@
 
 只交付 CLI 时使用 `--runtime-only` 并省略 `--skills-dir`。工具拥有独立 Python 环境，主机仍需 Python 3.11+。要直接输入 `ntf`，可用 `--bin-dir DIR` 指定已在 `PATH` 中的命令目录。安装器输出 `ntf_command` 和 `python_module_argv`，指定快捷入口时还返回 `bin_command`。
 
+完整升级沿用原目录和安装方式，加 `--upgrade`。当前安装器按安装记录保留未明确更改的功能，增加用 `--with-audio`、`--with-render`、`--with-web`，取消用对应的 `--without-*`。改过的 Skill 会先备份到运行目录旁，旧版没有摘要时备份全部七个。查看 `skills_backup` 和 `backed_up_skills`，再让客户端重新加载。使用 0.20.0 或更早的安装器时，升级前自行备份并带齐要保留的 `--with-*`。
+
 已有本安装器管理的 runtime-only 工具时，从新版本源码运行 `python3 scripts/install.py --runtime-only --upgrade --code-only --runtime-dir /path/to/tool`。该模式复用解释器、启动器和依赖，只替换代码及版本记录；成功保留 `code-backups/`，启动检查失败恢复原包。不要同时传入 `--with-audio`、`--with-render`、`--with-web` 或 `--skills-dir`。完成后用原命令检查 `--version` 与 `install-info`；已注册技能的安装使用普通 `--upgrade` 流程。
