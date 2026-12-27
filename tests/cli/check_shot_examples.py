@@ -92,6 +92,27 @@ class ShotExamples(unittest.TestCase):
         def frame(t):
             return Image.open(BytesIO(session.frame(page, t))).convert('RGB')
 
+        def check_fades(light, focus, line_y):
+            # 读引导线中段和未选中 K15 铭牌空白处的红通道，避开文字和灯光。
+            def levels(t):
+                image = frame(t)
+                return image.getpixel((350, line_y))[0], image.getpixel((780, 116))[0]
+
+            line, bright = levels(light)
+            _, dark = levels(light + .2)
+            clear = levels(focus)
+            with self.subTest(light=light):
+                self.assertLess(dark, bright / 2)
+                self.assertAlmostEqual(levels(light + .1)[1], (bright + dark) / 2, delta=2)
+            with self.subTest(focus=focus):
+                self.assertGreater(clear[0] - line, 100)
+                self.assertEqual(clear[1], bright)
+                # 推近前 0.38 秒一起淡出。检查中点和推近前最后一帧，避免突然消失。
+                middle, last = levels(focus - .19), levels(focus - 1 / 30)
+                for start, mid, end, restored in zip((line, dark), middle, last, clear):
+                    self.assertAlmostEqual(mid, (start + restored) / 2, delta=2)
+                    self.assertAlmostEqual(end, restored, delta=2)
+
         before = frame(3.36)
         # 灯和引导线要等到模拟反馈。只比这两处，避开机柜螺丝的抗锯齿边缘。
         click = frame(2.8)
@@ -99,6 +120,7 @@ class ShotExamples(unittest.TestCase):
             self.assert_same_picture(before.crop(region), click.crop(region))
         self.assertEqual(frame(3.4).getpixel((915, 360)), (221, 255, 255))
         self.assertEqual(frame(3.75).getpixel((845, 390)), (121, 239, 255))
+        check_fades(3.4, 4.6, 390)
         question, answer = frame(5.6), frame(6.3)
         self.assert_same_picture(question.crop((118, 100, 355, 180)), answer.crop((118, 100, 355, 180)))
         self.assertIsNotNone(ImageChops.difference(question, answer).crop((64, 100, 116, 180)).getbbox())
@@ -115,6 +137,7 @@ class ShotExamples(unittest.TestCase):
         self.assertEqual(changed.getpixel((915, 238)), (221, 255, 255))
         self.assertEqual(changed.getpixel((845, 268)), (121, 239, 255))
         self.assertNotEqual(changed.getpixel((845, 390)), (121, 239, 255))
+        check_fades(3.8, 5.0, 268)
 
     def test_letter_holds_across_both_cuts(self):
         session, page = self.page('letter.html')
