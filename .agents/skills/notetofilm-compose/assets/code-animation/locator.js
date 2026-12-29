@@ -110,7 +110,7 @@ function panel(t, title, time, guided) {
 function guide(t, time) {
   if (time < click || time >= focus) return;
   const y = faceY(row), lit = time >= light;
-  const fade = 1 - move(t, focus - .38, focus);
+  const fade = 1 - move(t, focus - .38, .38);
   // 两侧用二次加速、减速，按路程分配时间，交接处的速度相同。
   const from = 141, seam = 620, to = 640 + 133 + 90;
   const arrive = light + cues.response * (to - seam) / (seam - from);
@@ -118,7 +118,7 @@ function guide(t, time) {
                   : lerp(from, seam, ease.inQuad(seg(t, click, light)));
   faded(fade, () => {
     if (lit) {
-      const shade = move(t, light, light + .2);
+      const shade = move(t, light, .2);
       for (const [top, bottom] of [[0, y - 60], [y + 60, 720]]) {
         box(640, top, 640, bottom - top, 0, { fill: '#061224', alpha: .63 * shade });
       }
