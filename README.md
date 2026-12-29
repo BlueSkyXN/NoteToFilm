@@ -91,7 +91,7 @@ ntf inspect /path/to/new-demo/output/video.mp4 --decode --expect-width 640 --exp
 
 只想讨论创意、写脚本、审稿或按定稿配画面时，可以直接用 `notetofilm-direct`，无需建项目。看[同一项产品功能的三种剪法](.agents/skills/notetofilm-direct/references/commercial-example.md)，比较展台循环屏、售前演示和上岗培训各自值得保留的画面。
 
-想看具体镜头怎么做，可以打开[五段可修改的动画](.agents/skills/notetofilm-compose/references/shot-examples.md)。从[机柜定位](.agents/skills/notetofilm-compose/assets/shot-previews/locator.gif)看点击与反馈，从[一封信的旅程](.agents/skills/notetofilm-compose/assets/shot-previews/letter.gif)看同一物件怎样跨镜。每段都附带本地源码，支持换数据、改时点和重新渲染。
+想看具体镜头怎么做，可以打开[可修改的动画示例](.agents/skills/notetofilm-compose/references/shot-examples.md)。从[机柜定位](.agents/skills/notetofilm-compose/assets/shot-previews/locator.gif)看点击与反馈，从[锁舌与卡槽](.agents/skills/notetofilm-compose/assets/shot-previews/latch.gif)看模块怎样锁住，从[一封信的旅程](.agents/skills/notetofilm-compose/assets/shot-previews/letter.gif)看同一物件怎样跨镜。每段都附带本地源码，支持换数据、改时点和重新渲染。
 
 改版后想看观众能不能更快找到那盏灯？先看[原版与引导版对照](.agents/skills/notetofilm-compose/assets/shot-previews/locator-compare.gif)。如果两版在不同时间亮灯，用 `ntf compare old.mp4@3.4 new.mp4@4.6 --window 1 2 --output review/light` 对齐各自的第一次亮灯。打开 `review/light/index.html` 可循环播放、逐步查看。需要 `render`，可选配乐见[示例做法](.agents/skills/notetofilm-compose/references/shot-examples.md#比较视线引导和声音)。
 

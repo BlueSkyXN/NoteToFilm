@@ -2,6 +2,7 @@
 frames, octave balance and the breath before a drop."""
 
 import hashlib
+import json
 import math
 import shutil
 import subprocess
@@ -110,6 +111,34 @@ class ScoreTests(unittest.TestCase):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         forced = synth.score_project(self.project, "animation/score.py", force=True)
         self.assertEqual(hashlib.sha256((self.project.root / forced["path"]).read_bytes()).hexdigest(), digest)
+
+    def test_score_cache_distinguishes_entry_scripts_in_one_directory(self):
+        # 两个入口都先写好，切换时目录摘要和指定时长相同。
+        for name, at in [('a', .1), ('b', .6)]:
+            self.file.with_name(name + '.py').write_text(
+                f"def score(S):\n    S.bus('fx').add(S.click(), {at})\n", encoding="utf-8")
+
+        def render(name):
+            return synth.score_project(self.project, f"animation/{name}.py", duration=1)
+
+        a, b = render('a'), render('b')
+        self.assertEqual(b["status"], "rendered")
+        self.assertNotEqual(a["asset_id"], b["asset_id"])
+        self.assertGreater(window_db(self.project.root / b["path"], .6, .7),
+                           window_db(self.project.root / b["path"], .1, .2) + 30)
+        self.assertEqual(render('a')["asset_id"], a["asset_id"])
+
+    def test_latch_only_clicks_at_full_depth(self):
+        source = Path(__file__).resolve().parents[2] / ".agents/skills/notetofilm-compose/assets/code-animation"
+        shutil.copyfile(source / "latch-sfx.py", self.file)
+        cue = json.loads((source / "latch.json").read_text())
+        for depth in (180, 120):
+            with self.subTest(depth=depth):
+                self.file.with_name("latch.json").write_text(json.dumps(dict(cue, depth=depth)), encoding="utf-8")
+                path = self.project.root / synth.score_project(self.project, self.file)["path"]
+                self.assertGreater(window_db(path, 1.5, 2), -60)
+                self.assertLess(window_db(path, 3.55, 3.6), -80)
+                self.assertEqual(window_db(path, 3.6, 3.64) > -60, depth == 180)
 
     def test_score_errors_name_the_problem(self):
         outside = self.root / "outside.py"

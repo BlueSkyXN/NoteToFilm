@@ -205,7 +205,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `settings`支持`--background-audio ASSET_ID`、`--background-volume`、`--background-start-seconds`、`--background-trim-start`、`--background-duration`、`--background-loop`、`--background-fade-in/out`。`--no-background-audio`移除背景轨；`--loudness-lufs`和`--true-peak-db`设置全片响度处理，`--no-loudness-normalization`关闭归一化。修改后重新plan。这些参数只管单层背景声；`project.json` 里是多层列表时，它们和 `--background-audio` 都报错，要换成单层先执行 `--no-background-audio`。多层背景声和旁白让位（`duck`）写在合成清单的 `background_audio` 列表里，`compose --stems` 另存旁白轨和各层 WAV，写法在 compose Skill 的声音后期说明。
 
-`score` 运行项目内的配乐脚本（定义 `DUR` 与 `score(S)`），只用标准库合成乐器、音效和环境声，按总线做滤波、侧链让位和共享混响，母带到 −16 LUFS、峰值限制在 −1.5 dBFS，输出 48 kHz 立体声 WAV 并登记采用到 `film.score`（`--select` 可改）。`--duration` 覆盖脚本里的 `DUR`；`--stems` 另存每条总线未经母带的分轨到 `work/`。脚本目录内的 .py、.json、.js、.txt、.csv 与时长不变时复用已有素材，`--force` 另生成新版本。写法在 compose Skill 的声音后期说明。
+`score` 运行项目内的配乐脚本（定义 `DUR` 与 `score(S)`），只用标准库合成乐器、音效和环境声，按总线做滤波、侧链让位和共享混响，母带到 −16 LUFS、峰值限制在 −1.5 dBFS，输出 48 kHz 立体声 WAV 并登记采用到 `film.score`（`--select` 可改）。`--duration` 覆盖脚本里的 `DUR`；`--stems` 另存每条总线未经母带的分轨到 `work/`。再次运行同一入口脚本时，脚本目录内的 .py、.json、.js、.txt、.csv 与时长不变即可复用已有素材，`--force` 另生成新版本。写法在 compose Skill 的声音后期说明。
 
 `normalize` 可设置 `--lufs`、`--true-peak`、`--lra`，可选 `--report` 保存实际响度。先测量、带测量参数处理，再复测 AAC 输出；保留原片和视频码流，不覆盖已有目标。输出只含第一条视频和第一条音轨；双音轨或内封字幕的成片不要用它，改在合成清单中设置 `output.audio_loudness_lufs`。它处理已完成的音轨，配音及混音仍在 audio/compose 阶段完成。
 
