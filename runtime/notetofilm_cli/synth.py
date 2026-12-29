@@ -900,7 +900,8 @@ def score_project(project, file, *, select=None, duration=None, stems=False, for
     if not force and not stems:
         for asset in project.state['assets'].values():
             source = asset.get('source', {})
-            if source.get('type') == 'score' and source.get('fingerprint') == fingerprint:
+            # 同目录可以有多个入口，依赖摘要相同也要按实际执行的脚本复用。
+            if source.get('type') == 'score' and source.get('file') == rel and source.get('fingerprint') == fingerprint:
                 target = project.path(asset['path'])
                 if target.is_file() and file_digest(target) == asset['sha256']:
                     project.select(slot, [asset['id']])

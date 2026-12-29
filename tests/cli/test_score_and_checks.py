@@ -111,6 +111,22 @@ class ScoreTests(unittest.TestCase):
         forced = synth.score_project(self.project, "animation/score.py", force=True)
         self.assertEqual(hashlib.sha256((self.project.root / forced["path"]).read_bytes()).hexdigest(), digest)
 
+    def test_score_cache_distinguishes_entry_scripts_in_one_directory(self):
+        # 两个入口都先写好，切换时目录摘要和指定时长相同。
+        for name, at in [('a', .1), ('b', .6)]:
+            self.file.with_name(name + '.py').write_text(
+                f"def score(S):\n    S.bus('fx').add(S.click(), {at})\n", encoding="utf-8")
+
+        def render(name):
+            return synth.score_project(self.project, f"animation/{name}.py", duration=1)
+
+        a, b = render('a'), render('b')
+        self.assertEqual(b["status"], "rendered")
+        self.assertNotEqual(a["asset_id"], b["asset_id"])
+        self.assertGreater(window_db(self.project.root / b["path"], .6, .7),
+                           window_db(self.project.root / b["path"], .1, .2) + 30)
+        self.assertEqual(render('a')["asset_id"], a["asset_id"])
+
     def test_score_errors_name_the_problem(self):
         outside = self.root / "outside.py"
         outside.write_text(SCORE, encoding="utf-8")
