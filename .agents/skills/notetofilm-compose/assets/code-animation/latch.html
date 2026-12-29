@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>锁舌怎样扣住模块</title>
+<style>body{margin:0}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { ctx, stage, text, font, disk, faded } from './kit.js';
+import { camera3d, ease, lerp, loadFonts, seg } from './motion.js';
+
+window.READY = false;
+const cue = await (await fetch('./latch.json')).json();
+const { depth, fullDepth, start, stop, lock, duration, sectionOnly } = cue;
+if (!(0 < depth && depth <= fullDepth && 0 <= start && start < stop && stop < lock && lock < duration))
+  throw new Error('检查插入行程和时点，要求 0 < depth ≤ fullDepth，且 0 ≤ start < stop < lock < duration。');
+window.DUR = duration;
+
+// 凸截面沿 z 轴拉伸。WebGL 做深度遮挡，纯剖面版直接画同一组截面。
+function makeLayer() {
+  const layer = document.createElement('canvas');
+  layer.width = Math.round(Math.min(ctx.canvas.width, ctx.canvas.height * 16 / 9));
+  layer.height = Math.round(layer.width * 9 / 16);
+  const gl = layer.getContext('webgl', { antialias: true });
+  if (!gl) throw new Error('请使用支持 WebGL 的浏览器，或将 latch.json 的 sectionOnly 改为 true 看剖面。');
+  const program = gl.createProgram();
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, `attribute vec3 p, color; varying vec3 ink;
+      void main() {
+        gl_Position = vec4((p.xy - vec2(640.,360.)) / vec2(640.,-360.) * p.z, p.z - 2400., p.z);
+        ink = color;
+      }`],
+    [gl.FRAGMENT_SHADER, `precision mediump float; varying vec3 ink;
+      void main(){ gl_FragColor = vec4(ink, 1.); }`]
+  ]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source); gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  for (const [attribute, offset] of [['p', 0], ['color', 12]]) {
+    const loc = gl.getAttribLocation(program, attribute);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, offset);
+  }
+  return vertices => {
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STREAM_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, vertices.length / 6);
+    ctx.drawImage(layer, 0, 0, 1280, 720);
+  };
+}
+
+const drawLayer = sectionOnly ? null : makeLayer();
+const steel = '#486478', casing = '#284357', edge = '#9cb3c0', dark = '#132d3f';
+const enamel = '#b6d7dd', orange = '#ff8024', green = '#00c18b';
+
+function assembly(t, time) {
+  // x = 0 是锁舌中心。行程不足，槽沿仍托着锁舌。声音和指示灯都等到它完全落下。
+  const progress = seg(t, start, stop);
+  const x = 180 * (depth / fullDepth * progress ** 2 * (2 - progress) - 1);
+  const seated = depth === fullDepth;
+  const drop = seated ? 44 * ease.inQuad(seg(t, stop, lock)) : 0;
+  const locked = seated && time >= lock;
+  const cut = sectionOnly ? 1 : ease.inOutSine(seg(progress, .2, .65));
+  const pullBack = ease.inOutSine(seg(seg(t, lock, duration), .42, .88));
+  const angle = sectionOnly ? 0 : 1 - cut + .48 * pullBack;
+  const scale = sectionOnly ? 1.02 : 1.11 - .22 * angle;
+  const project = sectionOnly
+    ? ([u, v]) => [640 + (u + 77) * scale, 347 - (v - 23) * scale]
+    : camera3d({ W: 1280, H: 720, pitch: .34 * angle, yaw: -.53 * angle, dist: 2400,
+        focal: 2400 * scale, target: [lerp(-124, -77, cut), 23, 0], cy: 347 - 10 * angle }).project;
+  const vertices = [];
+  function prism(points, z, front, color) {
+    if (sectionOnly) {
+      ctx.beginPath();
+      for (const point of points) ctx.lineTo(...project(point));
+      ctx.fillStyle = color; ctx.fill(); return;
+    }
+    const ink = color.slice(1).match(/../g).map(c => parseInt(c, 16)/255);
+    const near = points.map(([u, v]) => project([u, v, front]));
+    const far = points.map(([u, v]) => project([u, v, z]));
+    function face(corners, light) {
+      for (let i = 2; i < corners.length; i++) {
+        for (const p of [corners[0], corners[i-1], corners[i]]) {
+          const shade = light * (1.12 - p[1] / 3000);
+          vertices.push(...p, ...ink.map(c => c * shade));
+        }
+      }
+    }
+    face(near, 1);
+    for (let i = 0; i < points.length; i++) {
+      const j = (i+1) % points.length;
+      const dx = points[j][0] - points[i][0], dy = points[j][1] - points[i][1];
+      if (dx || dy) face([near[i], far[i], far[j], near[j]], .83 - (.28*dx + .12*dy) / Math.hypot(dx, dy));
+    }
+  }
+  function part(left, bottom, right, top, back, front, color, r = 0) {
+    const corners = r ? [
+      [left+r, bottom], [right-r, bottom], [right, bottom+r], [right, top-r],
+      [right-r, top], [left+r, top], [left, top-r], [left, bottom+r]
+    ] : [[left, bottom], [right, bottom], [right, top], [left, top]];
+    prism(corners, back, front, color);
+  }
+
+  // 导轨与固定支架。近侧护板移开后，露出同一机构。
+  part(-125, -126, 314, 143, -126, -100, dark, 9);
+  part(-495, -156, 324, -120, -128, 128, casing, 8);
+  part(-480, -136, 306, -126, 128, 131, edge, 3);
+  part(220, -120, 320, 136, -98, 126, steel, 4);
+  part(223, -116, 229, 132, 126, 127, '#375467');
+  part(-125, 136, 320, 171, -128, 128, casing, 8);
+  part(-112, 161, 304, 165, 128, 130, edge);
+  for (const u of [-452, 249]) part(u, -174, u+54, -156, -102, 102, dark, 4);
+  for (let u=88; u<260; u+=18) part(u, 171, u+9, 174, -90, 90, dark, 1);
+
+  // 模块的上沿分成两段，中间留出宽 54、深 44 的卡槽。
+  part(x-420, -118, x+213, -44, -88, 88, enamel);
+  part(x-420, -44, x-27, 0, -88, 88, enamel);
+  part(x+27, -44, x+213, 0, -88, 88, enamel);
+  part(x-450, -118, x-410, 8, -93, 94, steel, 6);
+  part(x-430, -110, x-424, -5, 94, 96, edge, 2);
+  part(x-409, -104, x-48, -94, 88, 90, '#74b3be', 3);
+  part(x-409, -13, x-30, -9, 88, 90, '#d9f5f6');
+  for (let i = 0; i < 9; i++) part(x-383+14*i, -78, x-377+14*i, -24, 88, 91, steel, 3);
+  for (let i = 0; i < 5; i++) part(x+95+20*i, -114, x+107+20*i, -68, 88, 91, '#c99445', 2);
+
+  // 弹簧上端固定，下端跟随锁舌肩部。
+  const pitch = (136 - 68 + drop) / 5;
+  for (let i = 1; i < 5; i++) {
+    const y = 68 - drop + i*pitch;
+    part(-31, y-4, 31, y+3, -30, -18, '#7b97ab');
+  }
+  part(-13, 50-drop, 13, 221-drop, -17, 17, '#648295');
+  part(-9, 50-drop, -3, 221-drop, 17, 18, edge);
+  part(-35, 219-drop, 35, 239-drop, -43, 43, orange, 6);
+  part(-27, 233-drop, 27, 236-drop, 43, 44, '#ffc078', 1);
+  part(-27, -drop, 27, 57-drop, -40, 40, orange, 3);
+  part(-23, 4-drop, -18, 55-drop, 40, 41, '#ffb154');
+  part(-48, 55-drop, 48, 68-drop, -49, 49, orange, 4);
+  part(-43, 57-drop, 43, 60-drop, 49, 50, '#ce5518');
+  for (let i = 0; i < 5; i++) {
+    const y = 68 - drop + i*pitch;
+    prism([[-31, y], [31, y+pitch-7], [31, y+pitch], [-31, y+7]], 18, 30, '#d2e4ef');
+  }
+  const cover = 1 - ease.inOutSine(seg(progress, .24, .56));
+  if (!sectionOnly && cover > 0) {
+    const left = 220 - 340*cover;
+    part(left, -120, 220, 136, 106, 126, steel);
+    part(left, 96, 220, 103, 126, 127, edge);
+    for (let u = 0; u < 6; u++) {
+      const slot = 90 + 18*u;
+      if (slot > left) part(slot, -77, slot+9, 51, 126, 128, casing, 4);
+    }
+  }
+  for (const v of [-90, 103]) {
+    part(261, v-12, 285, v+12, 126, 128, casing, 7);
+    part(266, v-7, 280, v+7, 128, 130, edge, 4);
+    part(268, v-1, 278, v+1, 130, 132, dark);
+  }
+  const lamp = locked ? green : '#6c8191';
+  part(245, -40, 299, 14, 126, 129, dark, 9);
+  part(254, -31, 290, 5, 129, 132, lamp, 6);
+  if (drawLayer) drawLayer(vertices);
+  // 标线随投影落在实物上。锁舌开始下降前让出接触区。
+  faded(seg(progress, .53, .61) * (1 - seg(progress, .87, .95)), () => {
+    const [px, py] = project([0, 26, 41]);
+    const [sx, sy] = project([x, -22, 88]);
+    ctx.strokeStyle = '#ca5717'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px-124, py-104); ctx.lineTo(px-252, py-104); ctx.stroke();
+    disk(px, py, 5, '#fff'); text('锁舌', px-263, py-95, 26, {align: 'right', weight: 600, color: dark});
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx-50, sy+51); ctx.lineTo(sx-113, sy+51); ctx.stroke();
+    disk(sx, sy, 5, orange); text('卡槽', sx-124, sy+60, 26, {align: 'right', weight: 600, color: dark});
+  });
+  return locked;
+}
+
+await loadFonts([font(44, 700), font(28)]);
+window.render = (t, frame) => {
+  stage('#eef3f5');
+  ctx.save(); ctx.translate(624, 574); ctx.scale(1, .065);
+  const shadow = ctx.createRadialGradient(0, 0, 10, 0, 0, 536);
+  shadow.addColorStop(0, '#193c5259'); shadow.addColorStop(1, '#193c5200');
+  ctx.fillStyle = shadow; ctx.fillRect(-540, -540, 1080, 1080); ctx.restore();
+  const time = frame?.time ?? t;
+  const locked = assembly(t, time);
+  text('锁舌怎样扣住模块？', 66, 85, 44, {weight: 700, color: dark});
+  text('结构示意', 1214, 82, 24, {align: 'right', color: steel});
+  const caption = time < lock ? '向右推入模块，让卡槽对准锁舌。'
+    : locked ? '锁舌落入卡槽，模块已锁定。'
+    : '卡槽还没对准，锁舌被挡在外面。';
+  disk(78, 651, 9, locked ? '#008265' : orange);
+  text(caption, 104, 661, 30, {color: dark, weight: 600});
+};
+window.render(0);
+window.READY = true;
+</script>
+</html>

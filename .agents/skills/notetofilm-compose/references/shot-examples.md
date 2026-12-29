@@ -1,4 +1,4 @@
-# 五段可以改的镜头
+# 可以改的镜头
 
 先看想解决的那一段。动图是无声缩略预览，用于选做法。检查时间、声音和细字要回到实际输出。下表的时间从各段开头算起，题材和数据均为虚构。
 
@@ -7,6 +7,7 @@
 | 数字和图形怎样一起到达终值 | [首检通过率，7 秒](../assets/shot-previews/chart.gif) | [数据](../assets/code-animation/index.html)、[量程和排版](../assets/code-animation/comparison.js)、[出场时点](../assets/code-animation/timing.js) |
 | 观众怎样认出屏幕里选中的那台设备 | [机柜定位，8 秒](../assets/shot-previews/locator.gif) | [分屏入口](../assets/code-animation/locator.html)、[选中、点击和亮灯](../assets/code-animation/locator.js) |
 | 怎样看清被挡住的原因 | [卡住的抽屉，8 秒](../assets/shot-previews/drawer.gif) | [俯视剖面](../assets/code-animation/drawer.html) |
+| 换个角度，怎样看出模块有没有锁住 | [锁舌与卡槽，6 秒](../assets/shot-previews/latch.gif) | [三维和剖面共用的零件](../assets/code-animation/latch.html)、[行程和时点](../assets/code-animation/latch.json) |
 | 一个决定改变了谁的行动 | [增开窗口，9 秒](../assets/shot-previews/windows.gif) | [手势、卷帘和队伍](../assets/code-animation/windows.html) |
 | 换了环境，怎样还能认出同一件东西 | [一封信的旅程，8.5 秒](../assets/shot-previews/letter.gif) | [分拣、路线图和投递](../assets/code-animation/letter.html) |
 
@@ -32,6 +33,20 @@ ntf web-render PROJECT --page animation/study/locator.html --scene locate
 **窗口。** 分别停在 2.2、3.8、7.5 秒。能认出谁示意、谁响应、哪两个人改变了去向吗？把 `open` 延后半秒，复查卷帘打开后旅客才走、两人都到达再切走。讲工单改派时也能用同一关系。需要看到新的承办人怎样接手，只有指派人的截图就还缺后半段。
 
 **信封。** 对照 2.6、5.9 秒两个切点的前后帧。保留邮戳、颜色、位置和大小，背景接管叙事。改 `route` 中间的折点只改变路线，改终点则要对齐门上的投信口。信落地后再看猫睁眼，过早切走会丢掉反应。把信换成批次标签，从实物切到流向图时也可用同一标记接住视线。
+
+## 从外观看到落锁
+
+沿用上面的 `animation/study/`。先看护板移开后，橙色锁舌和卡槽怎样对齐。默认用浏览器内置的 WebGL。只想看接触关系，或浏览器没有 WebGL 时，在 `latch.json` 里设 `"sectionOnly": true`，用 Canvas 看同一动作的固定剖面。
+
+```bash
+ntf web-render PROJECT --page animation/study/latch.html --scene latch --width 1280 --height 720 --fps 30
+ntf score PROJECT --file animation/study/latch-sfx.py --select latch.fx
+ntf compose PROJECT --manifest PROJECT/animation/study/latch-mix.json
+```
+
+另存一份页面目录，只把 `depth` 从 180 改成 120，三条命令的 `study` 一起换成新目录名。保留两版的 `video_path`。对齐推入起点 0.5 秒，看 3.4 秒停下时槽口在哪里。推到底的一版在 3.6 秒落锁、亮灯并发出一声轻响。行程不足的一版，槽口偏左，锁舌仍压在模块上，只有滑动声。可从[音效脚本](../assets/code-animation/latch-sfx.py)和[合成清单](../assets/code-animation/latch-mix.json)改声音。
+
+比较接触细节时，用 `ntf compare A.mp4@3.4 B.mp4@3.4 --crop 0.425,0.315,0.45,0.37 --window 1 1.2 --with-audio --output review/latch`。按默认 30 fps 从零计帧，逐步看第 107、108、109 帧的锁舌下沿和灯芯，再原速听声。改过时点后按新时间取帧。
 
 ## 比较视线引导和声音
 

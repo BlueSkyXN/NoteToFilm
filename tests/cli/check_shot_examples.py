@@ -139,6 +139,39 @@ class ShotExamples(unittest.TestCase):
         self.assertNotEqual(changed.getpixel((845, 390)), (121, 239, 255))
         check_fades(3.8, 5.0, 268)
 
+    def test_latch_only_signals_after_the_pin_seats(self):
+        session, page = self.page('latch.html')
+
+        def frame(index):
+            return Image.open(BytesIO(session.frame(page, index / 30))).convert('RGB')
+
+        # 3.4 秒槽口对齐，3.6 秒锁舌触底。看槽底和灯芯，不能只核对文案。
+        aligned = frame(102)
+        self.assertLess(aligned.getpixel((727, 416))[0], 50)
+        before = frame(107)
+        self.assertLess(before.getpixel((727, 416))[0], 50)
+        self.assertLess(before.getpixel((1050, 390))[1], 150)
+        for index in (108, 109):
+            locked = frame(index)
+            self.assertGreater(locked.getpixel((727, 416))[0], 220)
+            self.assertGreater(locked.getpixel((1050, 390))[1], 170)
+        self.assert_same_picture(aligned, frame(102))
+
+        cue = json.loads((STARTER / 'latch.json').read_text())
+        page.route('**/latch.json', lambda route: route.fulfill(json=dict(cue, depth=120)), times=1)
+        page.reload()
+        page.wait_for_function('window.READY === true')
+        short = frame(108)
+        self.assertLess(short.getpixel((659, 393))[0], 50)  # 槽口停在锁舌左边
+        self.assertGreater(short.getpixel((727, 401))[2], 190)  # 锁舌下仍是模块表面
+        self.assertEqual(short.getpixel((1050, 390)), before.getpixel((1050, 390)))
+
+        page.route('**/latch.json', lambda route: route.fulfill(json=dict(cue, sectionOnly=True)))
+        page.reload()
+        page.wait_for_function('window.READY === true')
+        self.assertLess(frame(107).getpixel((996, 383))[1], 150)
+        self.assertGreater(frame(108).getpixel((996, 383))[1], 170)
+
     def test_letter_holds_across_both_cuts(self):
         session, page = self.page('letter.html')
         for t, x, y in ((2.6, 320, 346), (5.9, 940, 340)):

@@ -2,6 +2,7 @@
 frames, octave balance and the breath before a drop."""
 
 import hashlib
+import json
 import math
 import shutil
 import subprocess
@@ -126,6 +127,18 @@ class ScoreTests(unittest.TestCase):
         self.assertGreater(window_db(self.project.root / b["path"], .6, .7),
                            window_db(self.project.root / b["path"], .1, .2) + 30)
         self.assertEqual(render('a')["asset_id"], a["asset_id"])
+
+    def test_latch_only_clicks_at_full_depth(self):
+        source = Path(__file__).resolve().parents[2] / ".agents/skills/notetofilm-compose/assets/code-animation"
+        shutil.copyfile(source / "latch-sfx.py", self.file)
+        cue = json.loads((source / "latch.json").read_text())
+        for depth in (180, 120):
+            with self.subTest(depth=depth):
+                self.file.with_name("latch.json").write_text(json.dumps(dict(cue, depth=depth)), encoding="utf-8")
+                path = self.project.root / synth.score_project(self.project, self.file)["path"]
+                self.assertGreater(window_db(path, 1.5, 2), -60)
+                self.assertLess(window_db(path, 3.55, 3.6), -80)
+                self.assertEqual(window_db(path, 3.6, 3.64) > -60, depth == 180)
 
     def test_score_errors_name_the_problem(self):
         outside = self.root / "outside.py"

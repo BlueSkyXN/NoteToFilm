@@ -1,0 +1,5 @@
+{
+  "output": {"width": 1280, "height": 720, "fps": 30},
+  "background_audio": {"selection": "latch.fx", "volume": 0.85, "loop": false},
+  "scenes": [{"id": "latch", "visuals": [{"selection": "web.latch"}], "audio_policy": "silent"}]
+}
