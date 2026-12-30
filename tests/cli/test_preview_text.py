@@ -59,15 +59,15 @@ class PreviewTextTests(unittest.TestCase):
         self.assertIn("A &amp; B", page)
         self.assertIn("&lt;__META__&gt;", page)
 
-    def register_history(self, visuals=None):
+    def register_history(self, visuals=None, *, order="ba", board=None):
         folder = self.project.root / "renders/r_old"
         timeline, inputs = folder / "timeline.json", folder / "inputs.json"
-        windows = [{"id": sid, "start_seconds": i, "end_seconds": i + 1} for i, sid in enumerate("ba")]
+        windows = [{"id": sid, "start_seconds": i, "end_seconds": i + 1} for i, sid in enumerate(order)]
         atomic_json(timeline, {"scenes": windows})
         atomic_json(inputs, {
             "project": {"title": "初稿 & __CARDS__"},
-            "manifest": {"scenes": [{"id": sid, "visuals": visuals or []} for sid in "ba"]},
-            "storyboard": {"scenes": [
+            "manifest": {"scenes": [{"id": sid, "visuals": visuals or []} for sid in order]},
+            "storyboard": {"scenes": board if board is not None else [
                 {"id": "a", "title": "甲", "narration": "原旁白"},
                 {"id": "b", "title": "乙"},
             ]},
@@ -94,6 +94,20 @@ class PreviewTextTests(unittest.TestCase):
         (self.project.root / "workflow.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.preview("--render", "r_old")["scenes"], result["scenes"])
         self.assertEqual(self.project.state, original)
+
+    def test_duplicate_snapshot_ids_omit_only_ambiguous_board_fields(self):
+        left = {"id": "a", "title": "左稿", "narration": "甲", "review": {"crop": "left"}}
+        right = {"id": "a", "title": "右稿", "narration": "乙", "review": {"crop": "right"}}
+        unique = {"id": "b", "title": "唯一稿", "narration": "保留"}
+        for order, duplicates in (("ba", [left, right]), ("ba", [right, left]),
+                                  ("bac", [left, dict(left, id="c"), right, dict(right, id="c"), left])):
+            with self.subTest(order=order, first=duplicates[0]["title"]):
+                self.register_history([{"sha256": "a" * 64}], order=order, board=[*duplicates, unique])
+                result = self.preview("--render", "r_old")
+                self.assertEqual([(s["scene_id"], s["title"], s["narration"]) for s in result["scenes"]],
+                                 [("b", "唯一稿", "保留")] + [(sid, sid, "") for sid in order[1:]])
+                # 清单中的同源素材仍归为一组，重复分镜的左右裁切都不应参与分组。
+                self.assertEqual(result["reused_source_groups"], [list(order)])
 
     def test_preplan_keeps_saved_source_groups_without_resolving_current_slots(self):
         self.register_history([{"path": "assets/prior.txt", "sha256": "0" * 64}])

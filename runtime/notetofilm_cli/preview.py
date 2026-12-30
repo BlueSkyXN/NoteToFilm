@@ -77,7 +77,11 @@ def _render_cards(project, record, windows):
         scenes = snapshot['manifest']['scenes']
         if [s['id'] for s in scenes] != list(windows):
             return fallback
-        board = {s['id']: s for s in snapshot.get('storyboard', {}).get('scenes', [])}
+        board = {}
+        for saved in snapshot.get('storyboard', {}).get('scenes', []):
+            sid = saved['id']
+            # 重复镜号保留空记录，第三次出现时也不能重新采用文案或裁切。
+            board[sid] = saved if sid not in board else {}
         title = snapshot.get('project', {}).get('title')
     except (NTFError, KeyError, TypeError, AttributeError):
         return fallback
