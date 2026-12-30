@@ -119,7 +119,9 @@ def _inventory(root):
 def _references(root, files, state, skipped, *, frame_prefix=None):
     """只读工程记录和编辑清单，保留直接引用、历史输入和链接指向的文件。"""
     references = set()
-    render_roots = set()
+    render_root_names = set()
+    directory_links = {root.as_posix().casefold(): ""}
+    tmp_references = set()
     invalid = []
     documents = {"project.json", "workflow.json"}
     for name in [*files, *skipped]:
@@ -130,6 +132,15 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
     for rid in state["renders"]:
         if re.fullmatch(r"r_[0-9a-f]{12}", rid):
             documents.add(f"renders/{rid}/inputs.json")
+
+    def points_to_renders(parent):
+        # 逐段替换已盘点的目录链接。例如 short → paths，paths/by-version → renders。
+        # 不对清单中的字符串调用 resolve，也不进入未盘点的目录。
+        prefix = ""
+        for part in parent.split("/"):
+            name = prefix + part
+            prefix = directory_links.get(name, name + "/")
+        return prefix == "renders/"
 
     def visit(value):
         if isinstance(value, dict):
@@ -142,7 +153,7 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             if "/" not in value and "\\" not in value:
                 return
             lower = value.casefold()
-            if not (frame_prefix or "renders" in lower or "cache" in lower or (render_roots and "r_" in lower)):
+            if not (frame_prefix or "renders" in lower or "cache" in lower or (render_root_names and "r_" in lower)):
                 return
             # 绝对路径可能来自搬家前的工程。
             normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
@@ -154,11 +165,15 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
                     if start >= 0:
                         references.add(normal[start + 1:])
                 return
-            if render_roots:
+            if render_root_names:
                 # 只还原已引用的「根别名/r_<ID>/文件」，不把所有版本都标为引用。
                 parent, marker, rest = normal.rpartition("/r_")
-                if marker and parent in render_roots:
-                    references.add("renders" + marker + rest)
+                candidate = "renders" + marker + rest
+                if marker and candidate in files and parent.rsplit("/", 1)[-1] in render_root_names:
+                    if points_to_renders(parent):
+                        references.add(candidate)
+                    elif parent.startswith("/tmp/") and points_to_renders("/private" + parent):
+                        tmp_references.add(candidate)
             for prefix in ("renders/", POOL.as_posix() + "/"):
                 start = normal.rfind(prefix)
                 if start >= 0:
@@ -174,9 +189,11 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             alias = target.relative_to(root).as_posix().casefold()
             references.add(alias)
             if target.is_dir():
-                if alias == "renders" and not frame_prefix:
-                    render_roots.update((name.casefold(), path.as_posix().casefold()))
-                elif alias.startswith(("renders/", "cache")):
+                if not frame_prefix:
+                    directory_links[name.casefold()] = "" if alias == "." else alias + "/"
+                    if alias == "renders":
+                        render_root_names.add(path.name.casefold())
+                if alias.startswith(("renders/", "cache")):
                     references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
 
     # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
@@ -203,6 +220,13 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             manifest_path = data.get("manifest_path")
             if isinstance(manifest_path, str) and (manifest_path in files or manifest_path in skipped):
                 documents.add(manifest_path)
+    # 仅当已盘点的目标经 /private/tmp 能匹配时，核对一次 macOS 的固定链接。
+    if tmp_references:
+        try:
+            if os.readlink("/tmp") in ("private/tmp", "/private/tmp"):
+                references.update(tmp_references)
+        except OSError:
+            pass
     return references, sorted(invalid)
 
 

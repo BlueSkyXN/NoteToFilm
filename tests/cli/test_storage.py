@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,9 +25,11 @@ from notetofilm_cli.workflow import save_plan
 
 class RenderAliasTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # macOS 下保留 /tmp 与工程真实路径 /private/tmp 两种写法。
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
         self.addCleanup(temp.cleanup)
-        self.project = init_project(Path(temp.name) / "film")
+        self.input_root = Path(temp.name) / "film"
+        self.project = init_project(self.input_root)
         self.root = self.project.root
         self.rid = "r_abcd1234ffff"
         folder = self.root / "renders" / self.rid
@@ -64,6 +67,22 @@ class RenderAliasTests(unittest.TestCase):
         report = clean_project(self.project, render_id=self.rid)
         self.assertFalse(report["candidates"])
         self.assertEqual({r["path"] for r in report["protected"]}, {self.clip, self.other})
+
+    def test_render_root_link_through_parent_aliases(self):
+        (self.root / "paths").mkdir()
+        (self.root / "paths/by-version").symlink_to("../renders", target_is_directory=True)
+        (self.root / "short").symlink_to("paths", target_is_directory=True)
+        (self.root / "by-version").symlink_to("renders", target_is_directory=True)
+        for parent in (Path("short/by-version"), self.input_root / "by-version", self.input_root / "short/by-version"):
+            with self.subTest(parent=parent):
+                alias = parent / Path(self.clip).relative_to("renders")
+                manifest = {"scenes": [{"id": "take", "visuals": [{"path": str(alias)}]}]}
+                self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+                atomic_json(self.root / "edit/cut.json", manifest)
+                report = clean_project(self.project, render_id=self.rid)
+                self.assertEqual(report["unreadable_records"], [])
+                self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+                self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
 
     def test_state_can_reference_an_absolute_render_root_alias(self):
         link = self.root / "sources/by-version"
