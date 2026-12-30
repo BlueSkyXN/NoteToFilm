@@ -4,6 +4,8 @@ CLI 与 Web 分别编号，版本号遵循语义化版本。
 
 ## CLI · 未发布
 
+- 修正 `ntf preview --render ""` 可能误交最新成片的问题。传入空值、全空白的 ID 或同时指定 `--render` 和 `--video` 时，命令返回参数错误，不创建审阅目录。
+- 审阅页按原文显示项目名里的 `__CARDS__`、`__META__`、`__PLAYER__` 等字样，避免重复插入卡片或摘要。
 - 修正 `ntf score` 在同一目录切换配乐脚本时可能复用上一份音频的问题。
 - 新增[模块锁止镜头](.agents/skills/notetofilm-compose/references/shot-examples.md#从外观看到落锁)，可切换三维外观与二维剖面，改插入深度对照锁舌、指示灯和声音。
 

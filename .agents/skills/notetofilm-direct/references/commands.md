@@ -69,6 +69,7 @@
 | 网页动画渲染为项目素材 | `ntf web-render PROJECT --page animation/s02 --scene s02 [--duration SECONDS]` |
 | 把采用的视频片段抽成页面读取的帧序列 | `ntf frames PROJECT --select s05.video --output animation/film/media/s05 [--fps 24]` |
 | 合成原创配乐与音效 | `ntf score PROJECT --file animation/score.py --select film.background [--stems]` |
+| 导出已登记版本的审阅页 | `ntf preview PROJECT --render ID --output DIR` |
 | 导出指定最终成片的审阅页 | `ntf preview PROJECT --video FINAL_FILE --output DIR` |
 | 后处理成片携带对应时间表导出 | `ntf preview PROJECT --video FINAL_FILE --timeline TIMELINE --output DIR` |
 | 双遍响度校准并保留原片 | `ntf normalize MP4 --output FINAL_MP4 --lufs -17 --true-peak -2 --report REPORT` |
@@ -292,5 +293,7 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 `compare` 接受 1–12 个图片或视频输入，输出 `compare.jpg` 和 `compare.json`。视频按 `--at` 取该时刻正在显示的帧，每行一个视频。对比图不含声音和取样点之间的过程。`FILE@秒数` 指定单帧，时刻从首个显示帧起算，必须小于片长。图上标注实际帧时间。JSON 的 `times` 保留请求时刻，`frame_times` 给出对应帧的显示起点。全部是单帧时按 `--columns` 排成宫格。`--overlay` 等权叠合，各输入按原比例居中对齐到首个画面的格子。`--crop x,y,宽,高` 按 0–1 比例裁出同一区域，每个输入的裁区宽高至少为一个像素。中文标签用 `--font-file` 指定字体。输出目录须为空。
 
 ## 审阅入口 · preview、serve
+
+使用 `--render ID` 时，ID 不能为空或全是空白，也不能同时指定 `--video FILE`。违反任一条件会报 `preview_parameters`，不创建审阅目录。
 
 `preview` 只导出审阅页、JPEG 和可播放成片，不复制项目配置或任务快照；默认选择最近成功成片。后处理后用 `--video` 指定最终文件及 `--timeline` 指定相应时间表，或用 `--render` 选择已登记成片。时间表须与最终视频时长和正式分镜 ID 对应，审阅顺序按时间表排列。返回的 `serve_argv` 调用支持 byte range 的 `ntf serve`，只服务独立导出目录。
