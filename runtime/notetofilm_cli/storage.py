@@ -119,6 +119,7 @@ def _inventory(root):
 def _references(root, files, state, skipped, *, frame_prefix=None):
     """只读工程记录和编辑清单，保留直接引用、历史输入和链接指向的文件。"""
     references = set()
+    render_roots = set()
     invalid = []
     documents = {"project.json", "workflow.json"}
     for name in [*files, *skipped]:
@@ -137,8 +138,11 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         elif isinstance(value, list):
             for child in value:
                 visit(child)
-        elif isinstance(value, str) and (frame_prefix or "renders" in value.casefold() or "cache" in value.casefold()):
-            if frame_prefix and "/" not in value and "\\" not in value:
+        elif isinstance(value, str):
+            if "/" not in value and "\\" not in value:
+                return
+            lower = value.casefold()
+            if not (frame_prefix or "renders" in lower or "cache" in lower or (render_roots and "r_" in lower)):
                 return
             # 绝对路径可能来自搬家前的工程。
             normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
@@ -150,16 +154,16 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
                     if start >= 0:
                         references.add(normal[start + 1:])
                 return
+            if render_roots:
+                # 只还原已引用的「根别名/r_<ID>/文件」，不把所有版本都标为引用。
+                parent, marker, rest = normal.rpartition("/r_")
+                if marker and parent in render_roots:
+                    references.add("renders" + marker + rest)
             for prefix in ("renders/", POOL.as_posix() + "/"):
                 start = normal.rfind(prefix)
                 if start >= 0:
                     references.add(normal[start:])
 
-    # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
-    visit({k: v for k, v in state.items() if k != "renders"})
-    for record in state["renders"].values():
-        if isinstance(record, dict):
-            visit({k: v for k, v in record.items() if k != "segment_cache"})
     for name in skipped:
         path = root / name
         try:
@@ -169,8 +173,17 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         if target.is_relative_to(root):
             alias = target.relative_to(root).as_posix().casefold()
             references.add(alias)
-            if target.is_dir() and alias.startswith(("renders/", "cache")):
-                references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
+            if target.is_dir():
+                if alias == "renders" and not frame_prefix:
+                    render_roots.update((name.casefold(), path.as_posix().casefold()))
+                elif alias.startswith(("renders/", "cache")):
+                    references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
+
+    # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
+    visit({k: v for k, v in state.items() if k != "renders"})
+    for record in state["renders"].values():
+        if isinstance(record, dict):
+            visit({k: v for k, v in record.items() if k != "segment_cache"})
     seen = set()
     while documents:
         name = documents.pop()

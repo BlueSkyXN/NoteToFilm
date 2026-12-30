@@ -22,6 +22,59 @@ from notetofilm_cli.storage import _remove, clean_project, storage_project
 from notetofilm_cli.workflow import save_plan
 
 
+class RenderAliasTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.project = init_project(Path(temp.name) / "film")
+        self.root = self.project.root
+        self.rid = "r_abcd1234ffff"
+        folder = self.root / "renders" / self.rid
+        self.clip = f"renders/{self.rid}/segments/scene_0000/visual_0000.mov"
+        self.other = f"renders/{self.rid}/segments/scenes.txt"
+        # 盘点只需要文件路径、大小和时间表，全部用普通文本占位。
+        (self.root / self.clip).parent.mkdir(parents=True)
+        for path in (self.root / self.clip, self.root / self.other, folder / "video.mp4"):
+            path.write_text("text", encoding="utf-8")
+        scenes = [{"id": "a", "start_seconds": 0, "end_seconds": 1, "visuals": [{}]}]
+        atomic_json(folder / "inputs.json", {"manifest": {"scenes": [{"id": "a"}]}})
+        atomic_json(folder / "timeline.json", {"status": "rendered", "output": {}, "scenes": scenes})
+        with self.project.transaction() as state:
+            state["renders"][self.rid] = {
+                "id": self.rid, "rendered": True, "scenes": scenes, "media": {"size_bytes": 4},
+                "timeline_path": f"renders/{self.rid}/timeline.json", "video_path": f"renders/{self.rid}/video.mp4",
+            }
+
+    def test_render_root_alias_protects_only_referenced_files(self):
+        (self.root / "by-version").symlink_to("renders", target_is_directory=True)
+        unused = clean_project(self.project, render_id=self.rid)
+        self.assertEqual({row["path"] for row in unused["candidates"]}, {self.clip, self.other})
+        alias = self.clip.replace("renders/", "by-version/", 1)
+        manifest = {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]}
+        atomic_json(self.root / "edit/cut.json", manifest)
+        self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertEqual(report["unreadable_records"], [])
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+        self.assertEqual(storage_project(self.project)["cleanable_files"], 1)
+
+    def test_specific_render_directory_alias_still_protects_whole_version(self):
+        (self.root / "one-version").symlink_to(f"renders/{self.rid}", target_is_directory=True)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertFalse(report["candidates"])
+        self.assertEqual({r["path"] for r in report["protected"]}, {self.clip, self.other})
+
+    def test_state_can_reference_an_absolute_render_root_alias(self):
+        link = self.root / "sources/by-version"
+        link.symlink_to("../renders", target_is_directory=True)
+        with self.project.transaction() as state:
+            state["assets"]["clip"] = {"path": str(link / Path(self.clip).relative_to("renders"))}
+        report = clean_project(self.project)
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+
+
 class StorageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
