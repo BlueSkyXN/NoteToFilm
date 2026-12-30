@@ -21,6 +21,8 @@ ntf normalize FILM.mp4 --output FILM-final.mp4 \
 
 审阅已登记的版本，用 `ntf preview PROJECT --render ID --output REVIEW_DIR`。脚本传入的 ID 为空或全是空白时，先用 `ntf trace PROJECT` 核对版本再重试。不要同时传入 `--video`。
 
+卡片顺序和时点按选定版时间表核对。若旧版没有输入快照摘要或快照无法核对，卡片只显示镜头 ID，旁白留空。需要核对原文时，请对照该版原稿和成片，避免用当前分镜补写旧版文案。
+
 最终成片如果经过响度或其他后处理，明确指定该文件，避免自动选到较早的版本。
 
 ```bash
@@ -28,7 +30,7 @@ ntf preview PROJECT --video FILM-final.mp4 --timeline TIMELINE.json --output REV
 ntf serve --directory REVIEW_DIR --port 0
 ```
 
-`TIMELINE.json` 使用本次合成返回的时间表。响度处理保留画面时间，若另行改变剪辑则使用对应的新时间表。命令检查总时长、镜头 ID 和窗口。使用时间表的真实顺序生成审阅卡片。
+`TIMELINE.json` 使用本次合成返回的时间表。响度处理保留画面时间，若另行改变剪辑则使用对应的新时间表。命令检查总时长、镜头 ID 和窗口。卡片按时间表排列，标题和旁白取自当前分镜，分享前与最终稿核对。
 
 使用 `ntf serve` 返回的本地地址。服务支持 GET/HEAD 和单段 HTTP byte range，只监听 `127.0.0.1`，不列目录，不跟随越过根目录的符号链接。停止时向进程发送 Ctrl-C。`preview` 返回的 `serve_argv` 也可直接执行。
 
