@@ -19,6 +19,8 @@ ntf normalize FILM.mp4 --output FILM-final.mp4 \
 
 定制动画和独立混音合成后，用 `ntf trace PROJECT` 对照实际文件找到采用的版本。该版的 `renders/<id>/inputs.json` 保存了当次分镜、采用关系和已解析的清单，`timeline.json` 给出镜头的实际时间。交付可续改项目时，让接手人能由镜号找到对应的页面、绘制函数或素材文件。共享一段连续动画的镜头同时写明各自的起止位置。
 
+审阅已登记的版本，用 `ntf preview PROJECT --render ID --output REVIEW_DIR`。脚本传入的 ID 为空或全是空白时，先用 `ntf trace PROJECT` 核对版本再重试。不要同时传入 `--video`。
+
 最终成片如果经过响度或其他后处理，明确指定该文件，避免自动选到较早的版本。
 
 ```bash

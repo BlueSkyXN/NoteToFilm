@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import json
 import math
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -38,14 +39,17 @@ def _timeline(value, duration=None, fps=30):
 
 
 def export_preview(project, *, output=None, video=None, render_id=None, timeline_file=None, max_width=960, jpeg_quality=80):
-    if video and render_id:
+    explicit_render = render_id is not None
+    if explicit_render and (not isinstance(render_id, str) or not render_id.strip()):
+        raise NTFError('preview_parameters', '--render 需要非空的合成 ID，请用 ntf trace PROJECT 查找。')
+    if video is not None and explicit_render:
         raise NTFError('preview_parameters', 'Select either --video or --render, not both.')
     if timeline_file and not video:
         raise NTFError('preview_parameters', '--timeline 必须与明确的 --video 一起使用。')
     state=project.state
     renders=state.get('renders',{})
     record={}
-    if render_id:
+    if explicit_render:
         if render_id not in renders:
             raise NTFError('preview_render_missing', 'The requested render ID is not in this project.')
         record=renders[render_id]
@@ -115,7 +119,10 @@ def export_preview(project, *, output=None, video=None, render_id=None, timeline
     title=html.escape(project.document.get('title','视频项目'))
     page='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title><style>body{max-width:1180px;margin:30px auto;padding:0 22px;background:#131b22;color:#e5ecec;font:15px/1.65 sans-serif}h1{font-size:28px}video{display:block;width:100%;background:#000}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0}button{padding:0;background:#1d2a33;border:1px solid #41505c;color:#e4e9e8;text-align:left;cursor:pointer}img,.missing{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}.missing{display:grid;place-items:center;color:#a7b7be}button b,button p{display:block;margin:10px 12px}button p{font-size:12px;color:#afbec6}a{color:#cdb482}.meta{color:#afbec6}@media(max-width:780px){.grid{grid-template-columns:repeat(2,1fr)}}</style><h1>__TITLE__</h1><p class="meta">__META__</p>__PLAYER__<div class="grid">__CARDS__</div><script>let v=document.getElementById('film');document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{v.currentTime=Number(b.dataset.start);v.play()});</script></html>'''
     meta=f'{len(rows)} 幕'+(f' · {info["duration_seconds"]:.2f} 秒 · {info["width"]}×{info["height"]}' if info else ' · 分镜预览')
-    (directory/'review.html').write_text(page.replace('__TITLE__',title).replace('__META__',meta).replace('__PLAYER__',player).replace('__CARDS__',''.join(cards)), encoding='utf-8')
+    # 只匹配原模板，保留项目名和分镜文字中与占位符同名的字样。
+    fields = {'__TITLE__': title, '__META__': meta, '__PLAYER__': player, '__CARDS__': ''.join(cards)}
+    page = re.sub('|'.join(map(re.escape, fields)), lambda match: fields[match.group()], page)
+    (directory/'review.html').write_text(page, encoding='utf-8')
     bundle={'scene_count':len(rows),'movie':'movie.mp4' if movie else None,'scenes':rows,'reused_source_groups':reused}
     atomic_json(directory/'review-data.json',bundle)
     source_cli=Path(__file__).resolve().parents[2]/'scripts/ntf.py'
