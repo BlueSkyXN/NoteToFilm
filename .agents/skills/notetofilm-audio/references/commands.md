@@ -132,6 +132,8 @@ PROJECT 与文件参数都传具体路径。动作 ID 从计划或 `ready` 结�
 
 `ntf storage PROJECT` 只读统计普通文件的数量和逻辑字节数。加 `--files` 后，`entries` 逐项列出相对路径、类别和大小。文件系统共享数据块、硬链接和压缩会影响实际磁盘空间。`skipped` 列出未计入的符号链接和特殊文件。
 
+工程内的目录链接指向 `renders/` 时，`storage` 和 `clean` 会核对已读取的工程记录和清单中经该链接引用的临时文件。核对时逐段还原目录链接，再从链接目标解释后续的 `..`。链接名只有大小写不同时，优先匹配拼写完全一致的名称。核对依据是路径字符串，标题等字段的值恰好是文件路径时也可能保留该文件。链接指向某个具体版本目录时，仍保留该目录内的全部临时文件。
+
 - `categories` 分列原始材料 `sources`、素材 `assets`、交付文件 `delivery`、记录 `records`、有索引的镜头片段 `cache`、旧版未索引片段 `unindexed_segments`、可清理文件 `temporary`、需保留的临时文件 `protected`、尝试目录 `attempts`、其余工作文件 `work` 和 `other`。只列非空类别。
 - `renders` 按合成目录汇总。`attempts` 另按尝试 ID 汇总 `work/<ID>/` 和 `assets/<类型>/<ID>/`，`current` 表示当前动作仍指向这次尝试。这两组是同一批文件的不同统计口径，不能和分类合计相加。
 - `cleanable_files` 和 `cleanable_bytes` 只计符合清理条件的文件。先看 `protected`、`blocked_renders` 和 `unreadable_records` 中的位置和原因。

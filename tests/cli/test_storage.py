@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,8 +19,120 @@ from notetofilm_cli.errors import NTFError
 from notetofilm_cli.io import atomic_json, file_digest, read_json
 from notetofilm_cli.project import init_project
 from notetofilm_cli.runner import compose_project
-from notetofilm_cli.storage import _remove, clean_project, storage_project
+from notetofilm_cli.storage import _inventory, _references, _remove, clean_project, storage_project
 from notetofilm_cli.workflow import save_plan
+
+
+class RenderAliasTests(unittest.TestCase):
+    def setUp(self):
+        # macOS 下保留 /tmp 与工程真实路径 /private/tmp 两种写法。
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.input_root = Path(temp.name) / "film"
+        self.project = init_project(self.input_root)
+        self.root = self.project.root
+        self.rid = "r_abcd1234ffff"
+        folder = self.root / "renders" / self.rid
+        self.clip = f"renders/{self.rid}/segments/scene_0000/visual_0000.mov"
+        self.other = f"renders/{self.rid}/segments/scenes.txt"
+        # 盘点只需要文件路径、大小和时间表，全部用普通文本占位。
+        (self.root / self.clip).parent.mkdir(parents=True)
+        for path in (self.root / self.clip, self.root / self.other, folder / "video.mp4"):
+            path.write_text("text", encoding="utf-8")
+        scenes = [{"id": "a", "start_seconds": 0, "end_seconds": 1, "visuals": [{}]}]
+        atomic_json(folder / "inputs.json", {"manifest": {"scenes": [{"id": "a"}]}})
+        atomic_json(folder / "timeline.json", {"status": "rendered", "output": {}, "scenes": scenes})
+        with self.project.transaction() as state:
+            state["renders"][self.rid] = {
+                "id": self.rid, "rendered": True, "scenes": scenes, "media": {"size_bytes": 4},
+                "timeline_path": f"renders/{self.rid}/timeline.json", "video_path": f"renders/{self.rid}/video.mp4",
+            }
+
+    def test_render_root_alias_protects_only_referenced_files(self):
+        (self.root / "by-version").symlink_to("renders", target_is_directory=True)
+        unused = clean_project(self.project, render_id=self.rid)
+        self.assertEqual({row["path"] for row in unused["candidates"]}, {self.clip, self.other})
+        alias = self.clip.replace("renders/", "by-version/", 1)
+        manifest = {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]}
+        atomic_json(self.root / "edit/cut.json", manifest)
+        self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertEqual(report["unreadable_records"], [])
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+        self.assertEqual(storage_project(self.project)["cleanable_files"], 1)
+
+    def test_specific_render_directory_alias_still_protects_whole_version(self):
+        (self.root / "one-version").symlink_to(f"renders/{self.rid}", target_is_directory=True)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertFalse(report["candidates"])
+        self.assertEqual({r["path"] for r in report["protected"]}, {self.clip, self.other})
+
+    def test_render_root_link_through_parent_aliases(self):
+        (self.root / "paths").mkdir()
+        (self.root / "paths/by-version").symlink_to("../renders", target_is_directory=True)
+        (self.root / "short").symlink_to("paths", target_is_directory=True)
+        (self.root / "by-version").symlink_to("renders", target_is_directory=True)
+        for parent in (Path("short/by-version"), self.input_root / "by-version", self.input_root / "short/by-version"):
+            with self.subTest(parent=parent):
+                alias = parent / Path(self.clip).relative_to("renders")
+                manifest = {"scenes": [{"id": "take", "visuals": [{"path": str(alias)}]}]}
+                self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+                atomic_json(self.root / "edit/cut.json", manifest)
+                report = clean_project(self.project, render_id=self.rid)
+                self.assertEqual(report["unreadable_records"], [])
+                self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+                self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+
+    def test_state_can_reference_an_absolute_render_root_alias(self):
+        link = self.root / "sources/by-version"
+        link.symlink_to("../renders", target_is_directory=True)
+        with self.project.transaction() as state:
+            state["assets"]["clip"] = {"path": str(link / Path(self.clip).relative_to("renders"))}
+        report = clean_project(self.project)
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+
+    def test_parent_step_uses_the_target_of_the_previous_link(self):
+        (self.root / "nested/place").mkdir(parents=True)
+        (self.root / "short").symlink_to("nested/place", target_is_directory=True)
+        (self.root / "nested/by-version").symlink_to("../renders", target_is_directory=True)
+        alias = self.clip.replace("renders/", "short/../by-version/", 1)
+        manifest = {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]}
+        atomic_json(self.root / "edit/cut.json", manifest)
+        self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+        self.assertEqual(report["unreadable_records"], [])
+
+    def assert_alias_references(self, links, expected):
+        # 在不区分大小写的卷上模拟同名条目，只替代盘点到的链接目标。
+        def resolve(path, *, strict):
+            return links[path.relative_to(self.root).as_posix()]
+
+        for spelling, protected in expected.items():
+            alias = self.clip.replace("renders/", spelling + "/", 1)
+            atomic_json(self.root / "edit/cut.json", {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]})
+            files, _ = _inventory(self.root)
+            for order in (list(links), list(reversed(links))):
+                with self.subTest(spelling=spelling, order=order):
+                    with patch.object(Path, "resolve", resolve):
+                        refs, invalid = _references(self.root, files, self.project.state, order)
+                    self.assertFalse(invalid)
+                    self.assertEqual(self.clip in refs, protected)
+                    self.assertNotIn(self.other, refs)
+
+    def test_case_distinct_aliases_do_not_overwrite_each_other(self):
+        self.assert_alias_references(
+            {"BY-VERSION": self.root / "renders", "by-version": self.root / "assets"},
+            {"BY-VERSION": True, "by-version": False, "By-Version": True})
+
+    def test_case_variant_link_does_not_hide_an_exact_directory_prefix(self):
+        (self.root / "refs").mkdir()
+        self.assert_alias_references(
+            {"refs/by-version": self.root / "renders", "REFS": self.root / "assets"},
+            {"refs/by-version": True, "REFS/by-version": False, "Refs/by-version": True})
 
 
 class StorageTests(unittest.TestCase):

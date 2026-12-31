@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import stat
 
@@ -119,6 +119,10 @@ def _inventory(root):
 def _references(root, files, state, skipped, *, frame_prefix=None):
     """只读工程记录和编辑清单，保留直接引用、历史输入和链接指向的文件。"""
     references = set()
+    render_root_names = set()
+    project_dir = PurePosixPath()
+    directory_links = {root.as_posix().casefold(): {root.as_posix(): project_dir}}
+    tmp_references = set()
     invalid = []
     documents = {"project.json", "workflow.json"}
     for name in [*files, *skipped]:
@@ -130,6 +134,28 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         if re.fullmatch(r"r_[0-9a-f]{12}", rid):
             documents.add(f"renders/{rid}/inputs.json")
 
+    def matches_render(value, candidate):
+        # 只用盘点结果还原路径。遇到 .. 时，上一级是前一段链接目标的父目录。
+        paths = {project_dir}
+        for part in PurePosixPath(value).parts:
+            if part == "..":
+                paths = {p.parent for p in paths if p != project_dir}
+                continue
+            children = set()
+            for path in paths:
+                child = path / part
+                name = child.as_posix()
+                links = directory_links.get(name.casefold())
+                if not links:
+                    children.add(child)
+                elif name in links:
+                    children.add(links[name])
+                else:
+                    # 没有精确拼写时保留大小写等价的已知目标，不按盘点顺序挑一个。
+                    children.update(links.values())
+            paths = children
+        return any(p.as_posix().casefold() == candidate for p in paths)
+
     def visit(value):
         if isinstance(value, dict):
             for child in value.values():
@@ -137,11 +163,15 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         elif isinstance(value, list):
             for child in value:
                 visit(child)
-        elif isinstance(value, str) and (frame_prefix or "renders" in value.casefold() or "cache" in value.casefold()):
-            if frame_prefix and "/" not in value and "\\" not in value:
+        elif isinstance(value, str):
+            if "/" not in value and "\\" not in value:
+                return
+            raw = value.replace("\\", "/")
+            lower = raw.casefold()
+            if not (frame_prefix or "renders" in lower or "cache" in lower or (render_root_names and "r_" in lower)):
                 return
             # 绝对路径可能来自搬家前的工程。
-            normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
+            normal = os.path.normpath(raw).replace("\\", "/").casefold()
             if frame_prefix:
                 if normal.startswith(frame_prefix):
                     references.add(normal)
@@ -150,16 +180,20 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
                     if start >= 0:
                         references.add(normal[start + 1:])
                 return
+            if render_root_names:
+                # 规范化路径只预筛候选，核对目录链接时保留原始拼写和父级步骤。
+                parent, marker, rest = normal.rpartition("/r_")
+                candidate = "renders" + marker + rest
+                if marker and candidate in files and parent.rsplit("/", 1)[-1] in render_root_names:
+                    if matches_render(raw, candidate):
+                        references.add(candidate)
+                    elif lower.startswith("/tmp/") and matches_render("/private" + raw, candidate):
+                        tmp_references.add(candidate)
             for prefix in ("renders/", POOL.as_posix() + "/"):
                 start = normal.rfind(prefix)
                 if start >= 0:
                     references.add(normal[start:])
 
-    # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
-    visit({k: v for k, v in state.items() if k != "renders"})
-    for record in state["renders"].values():
-        if isinstance(record, dict):
-            visit({k: v for k, v in record.items() if k != "segment_cache"})
     for name in skipped:
         path = root / name
         try:
@@ -167,10 +201,26 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         except (OSError, RuntimeError):
             continue
         if target.is_relative_to(root):
-            alias = target.relative_to(root).as_posix().casefold()
+            relative = target.relative_to(root).as_posix()
+            alias = relative.casefold()
             references.add(alias)
-            if target.is_dir() and alias.startswith(("renders/", "cache")):
-                references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
+            if target.is_dir():
+                if not frame_prefix:
+                    directory_links.setdefault(name.casefold(), {})[name] = PurePosixPath(relative)
+                    # 盘点不进入目录链接，因此链接的工程内上级都是已知普通目录。
+                    for parent in PurePosixPath(name).parents[:-1]:
+                        spelling = parent.as_posix()
+                        directory_links.setdefault(spelling.casefold(), {})[spelling] = parent
+                    if alias == "renders":
+                        render_root_names.add(path.name.casefold())
+                if alias.startswith(("renders/", "cache")):
+                    references.update(p.casefold() for p in files if p.casefold().startswith(alias + "/"))
+
+    # 只排除可重建的缓存索引。被用作正式输入的同一文件仍然受保护。
+    visit({k: v for k, v in state.items() if k != "renders"})
+    for record in state["renders"].values():
+        if isinstance(record, dict):
+            visit({k: v for k, v in record.items() if k != "segment_cache"})
     seen = set()
     while documents:
         name = documents.pop()
@@ -190,6 +240,13 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             manifest_path = data.get("manifest_path")
             if isinstance(manifest_path, str) and (manifest_path in files or manifest_path in skipped):
                 documents.add(manifest_path)
+    # 仅当已盘点的目标经 /private/tmp 能匹配时，核对一次 macOS 的固定链接。
+    if tmp_references:
+        try:
+            if os.readlink("/tmp") in ("private/tmp", "/private/tmp"):
+                references.update(tmp_references)
+        except OSError:
+            pass
     return references, sorted(invalid)
 
 
