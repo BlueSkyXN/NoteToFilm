@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import stat
 
@@ -120,7 +120,8 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
     """只读工程记录和编辑清单，保留直接引用、历史输入和链接指向的文件。"""
     references = set()
     render_root_names = set()
-    directory_links = {root.as_posix().casefold(): ""}
+    project_dir = PurePosixPath()
+    directory_links = {root.as_posix().casefold(): {root.as_posix(): project_dir}}
     tmp_references = set()
     invalid = []
     documents = {"project.json", "workflow.json"}
@@ -133,14 +134,27 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         if re.fullmatch(r"r_[0-9a-f]{12}", rid):
             documents.add(f"renders/{rid}/inputs.json")
 
-    def points_to_renders(parent):
-        # 逐段替换已盘点的目录链接。例如 short → paths，paths/by-version → renders。
-        # 不对清单中的字符串调用 resolve，也不进入未盘点的目录。
-        prefix = ""
-        for part in parent.split("/"):
-            name = prefix + part
-            prefix = directory_links.get(name, name + "/")
-        return prefix == "renders/"
+    def matches_render(value, candidate):
+        # 只用盘点结果还原路径。遇到 .. 时，上一级是前一段链接目标的父目录。
+        paths = {project_dir}
+        for part in PurePosixPath(value).parts:
+            if part == "..":
+                paths = {p.parent for p in paths if p != project_dir}
+                continue
+            children = set()
+            for path in paths:
+                child = path / part
+                name = child.as_posix()
+                links = directory_links.get(name.casefold())
+                if not links:
+                    children.add(child)
+                elif name in links:
+                    children.add(links[name])
+                else:
+                    # 没有精确拼写时保留大小写等价的已知目标，不按盘点顺序挑一个。
+                    children.update(links.values())
+            paths = children
+        return any(p.as_posix().casefold() == candidate for p in paths)
 
     def visit(value):
         if isinstance(value, dict):
@@ -152,11 +166,12 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         elif isinstance(value, str):
             if "/" not in value and "\\" not in value:
                 return
-            lower = value.casefold()
+            raw = value.replace("\\", "/")
+            lower = raw.casefold()
             if not (frame_prefix or "renders" in lower or "cache" in lower or (render_root_names and "r_" in lower)):
                 return
             # 绝对路径可能来自搬家前的工程。
-            normal = os.path.normpath(value.replace("\\", "/")).replace("\\", "/").casefold()
+            normal = os.path.normpath(raw).replace("\\", "/").casefold()
             if frame_prefix:
                 if normal.startswith(frame_prefix):
                     references.add(normal)
@@ -166,13 +181,13 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
                         references.add(normal[start + 1:])
                 return
             if render_root_names:
-                # 只还原已引用的「根别名/r_<ID>/文件」，不把所有版本都标为引用。
+                # 规范化路径只预筛候选，核对目录链接时保留原始拼写和父级步骤。
                 parent, marker, rest = normal.rpartition("/r_")
                 candidate = "renders" + marker + rest
                 if marker and candidate in files and parent.rsplit("/", 1)[-1] in render_root_names:
-                    if points_to_renders(parent):
+                    if matches_render(raw, candidate):
                         references.add(candidate)
-                    elif parent.startswith("/tmp/") and points_to_renders("/private" + parent):
+                    elif lower.startswith("/tmp/") and matches_render("/private" + raw, candidate):
                         tmp_references.add(candidate)
             for prefix in ("renders/", POOL.as_posix() + "/"):
                 start = normal.rfind(prefix)
@@ -186,11 +201,12 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
         except (OSError, RuntimeError):
             continue
         if target.is_relative_to(root):
-            alias = target.relative_to(root).as_posix().casefold()
+            relative = target.relative_to(root).as_posix()
+            alias = relative.casefold()
             references.add(alias)
             if target.is_dir():
                 if not frame_prefix:
-                    directory_links[name.casefold()] = "" if alias == "." else alias + "/"
+                    directory_links.setdefault(name.casefold(), {})[name] = PurePosixPath(relative)
                     if alias == "renders":
                         render_root_names.add(path.name.casefold())
                 if alias.startswith(("renders/", "cache")):

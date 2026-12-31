@@ -19,7 +19,7 @@ from notetofilm_cli.errors import NTFError
 from notetofilm_cli.io import atomic_json, file_digest, read_json
 from notetofilm_cli.project import init_project
 from notetofilm_cli.runner import compose_project
-from notetofilm_cli.storage import _remove, clean_project, storage_project
+from notetofilm_cli.storage import _inventory, _references, _remove, clean_project, storage_project
 from notetofilm_cli.workflow import save_plan
 
 
@@ -92,6 +92,34 @@ class RenderAliasTests(unittest.TestCase):
         report = clean_project(self.project)
         self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
         self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+
+    def test_parent_step_uses_the_target_of_the_previous_link(self):
+        (self.root / "nested/place").mkdir(parents=True)
+        (self.root / "short").symlink_to("nested/place", target_is_directory=True)
+        (self.root / "nested/by-version").symlink_to("../renders", target_is_directory=True)
+        alias = self.clip.replace("renders/", "short/../by-version/", 1)
+        manifest = {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]}
+        atomic_json(self.root / "edit/cut.json", manifest)
+        self.assertEqual(self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"], self.clip)
+        report = clean_project(self.project, render_id=self.rid)
+        self.assertEqual(report["protected"], [{"path": self.clip, "reason": "referenced"}])
+        self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
+        self.assertEqual(report["unreadable_records"], [])
+
+    def test_case_distinct_aliases_do_not_overwrite_each_other(self):
+        # 在不区分大小写的卷上也能模拟两个不同的目录链接。仅替代盘点到的链接目标。
+        links = {"BY-VERSION": self.root / "renders", "by-version": self.root / "assets"}
+        for spelling, protected in (("BY-VERSION", True), ("by-version", False), ("By-Version", True)):
+            alias = self.clip.replace("renders/", spelling + "/", 1)
+            atomic_json(self.root / "edit/cut.json", {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]})
+            files, _ = _inventory(self.root)
+            for order in (list(links), list(reversed(links))):
+                with self.subTest(spelling=spelling, order=order):
+                    with patch.object(Path, "resolve", lambda path, *, strict: links[path.name]):
+                        refs, invalid = _references(self.root, files, self.project.state, order)
+                    self.assertFalse(invalid)
+                    self.assertEqual(self.clip in refs, protected)
+                    self.assertNotIn(self.other, refs)
 
 
 class StorageTests(unittest.TestCase):
