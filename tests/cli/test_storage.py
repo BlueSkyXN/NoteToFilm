@@ -106,13 +106,13 @@ class RenderAliasTests(unittest.TestCase):
         self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
         self.assertEqual(report["unreadable_records"], [])
 
-    def assert_alias_references(self, links, expected):
+    def assert_alias_references(self, links, expected, *, prefix="renders"):
         # 在不区分大小写的卷上模拟同名条目，只替代盘点到的链接目标。
         def resolve(path, *, strict):
             return links[path.relative_to(self.root).as_posix()]
 
         for spelling, protected in expected.items():
-            alias = self.clip.replace("renders/", spelling + "/", 1)
+            alias = self.clip.replace(prefix + "/", spelling + "/", 1)
             atomic_json(self.root / "edit/cut.json", {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]})
             files, _ = _inventory(self.root)
             for order in (list(links), list(reversed(links))):
@@ -133,6 +133,40 @@ class RenderAliasTests(unittest.TestCase):
         self.assert_alias_references(
             {"refs/by-version": self.root / "renders", "REFS": self.root / "assets"},
             {"refs/by-version": True, "REFS/by-version": False, "Refs/by-version": True})
+
+    def test_case_variant_links_along_the_inventoried_render_path(self):
+        for directory in Path(self.clip).parents:
+            if directory == Path("renders"):
+                break
+            shadow = directory.with_name(directory.name.upper())
+            alias = Path("by-version") / directory.relative_to("renders")
+            self.assert_alias_references(
+                {"by-version": self.root / "renders", shadow.as_posix(): self.root / "assets"},
+                {alias.as_posix(): True, alias.with_name(shadow.name).as_posix(): False,
+                 alias.with_name(directory.name.title()).as_posix(): True},
+                prefix=directory.as_posix())
+
+    def test_render_alias_respects_native_directory_spelling(self):
+        (self.root / "by-version").symlink_to("renders", target_is_directory=True)
+        folder = self.root / "renders" / self.rid
+        shadow = folder / "SEGMENTS"
+        distinct = not shadow.exists()
+        if distinct:
+            shadow.symlink_to(self.root / "assets", target_is_directory=True)
+            other = self.root / "assets/scene_0000/visual_0000.mov"
+            other.parent.mkdir()
+            other.write_text("other", encoding="utf-8")
+        self.assertEqual(shadow.samefile(folder / "segments"), not distinct)
+        for spelling, protected in (("segments", True), ("SEGMENTS", not distinct)):
+            alias = f"by-version/{self.rid}/{spelling}/scene_0000/visual_0000.mov"
+            manifest = {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]}
+            atomic_json(self.root / "edit/cut.json", manifest)
+            resolved = self.project.resolve(manifest)["scenes"][0]["visuals"][0]["path"]
+            self.assertEqual((self.root / resolved).samefile(self.root / self.clip), protected)
+            report = clean_project(self.project, render_id=self.rid)
+            self.assertEqual(report["unreadable_records"], [])
+            self.assertEqual({row["path"] for row in report["candidates"]},
+                             {self.other} if protected else {self.clip, self.other})
 
 
 class StorageTests(unittest.TestCase):
