@@ -145,7 +145,8 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             for path in paths:
                 child = path / part
                 name = child.as_posix()
-                links = directory_links.get(name.casefold())
+                folded = name.casefold()
+                links = directory_links.get(folded)
                 if not links:
                     children.add(child)
                 elif name in links:
@@ -153,6 +154,9 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
                 else:
                     # 没有精确拼写时保留大小写等价的已知目标，不按盘点顺序挑一个。
                     children.update(links.values())
+                    # candidate 已在普通文件清单中，其本身和各级目录也是真实路径。
+                    if folded == candidate or candidate.startswith(folded + "/"):
+                        children.add(PurePosixPath(folded))
             paths = children
         return any(p.as_posix().casefold() == candidate for p in paths)
 
