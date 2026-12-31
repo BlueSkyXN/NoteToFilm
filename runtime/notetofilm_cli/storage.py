@@ -207,6 +207,10 @@ def _references(root, files, state, skipped, *, frame_prefix=None):
             if target.is_dir():
                 if not frame_prefix:
                     directory_links.setdefault(name.casefold(), {})[name] = PurePosixPath(relative)
+                    # 盘点不进入目录链接，因此链接的工程内上级都是已知普通目录。
+                    for parent in PurePosixPath(name).parents[:-1]:
+                        spelling = parent.as_posix()
+                        directory_links.setdefault(spelling.casefold(), {})[spelling] = parent
                     if alias == "renders":
                         render_root_names.add(path.name.casefold())
                 if alias.startswith(("renders/", "cache")):

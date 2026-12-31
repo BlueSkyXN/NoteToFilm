@@ -106,20 +106,33 @@ class RenderAliasTests(unittest.TestCase):
         self.assertEqual([row["path"] for row in report["candidates"]], [self.other])
         self.assertEqual(report["unreadable_records"], [])
 
-    def test_case_distinct_aliases_do_not_overwrite_each_other(self):
-        # 在不区分大小写的卷上也能模拟两个不同的目录链接。仅替代盘点到的链接目标。
-        links = {"BY-VERSION": self.root / "renders", "by-version": self.root / "assets"}
-        for spelling, protected in (("BY-VERSION", True), ("by-version", False), ("By-Version", True)):
+    def assert_alias_references(self, links, expected):
+        # 在不区分大小写的卷上模拟同名条目，只替代盘点到的链接目标。
+        def resolve(path, *, strict):
+            return links[path.relative_to(self.root).as_posix()]
+
+        for spelling, protected in expected.items():
             alias = self.clip.replace("renders/", spelling + "/", 1)
             atomic_json(self.root / "edit/cut.json", {"scenes": [{"id": "take", "visuals": [{"path": alias}]}]})
             files, _ = _inventory(self.root)
             for order in (list(links), list(reversed(links))):
                 with self.subTest(spelling=spelling, order=order):
-                    with patch.object(Path, "resolve", lambda path, *, strict: links[path.name]):
+                    with patch.object(Path, "resolve", resolve):
                         refs, invalid = _references(self.root, files, self.project.state, order)
                     self.assertFalse(invalid)
                     self.assertEqual(self.clip in refs, protected)
                     self.assertNotIn(self.other, refs)
+
+    def test_case_distinct_aliases_do_not_overwrite_each_other(self):
+        self.assert_alias_references(
+            {"BY-VERSION": self.root / "renders", "by-version": self.root / "assets"},
+            {"BY-VERSION": True, "by-version": False, "By-Version": True})
+
+    def test_case_variant_link_does_not_hide_an_exact_directory_prefix(self):
+        (self.root / "refs").mkdir()
+        self.assert_alias_references(
+            {"refs/by-version": self.root / "renders", "REFS": self.root / "assets"},
+            {"refs/by-version": True, "REFS/by-version": False, "Refs/by-version": True})
 
 
 class StorageTests(unittest.TestCase):
